@@ -1,7 +1,8 @@
 from __future__ import annotations
 
 import logging
-from datetime import timedelta
+from copy import deepcopy
+from datetime import datetime, timedelta, timezone
 from typing import Any
 
 from homeassistant.config_entries import ConfigEntry
@@ -16,6 +17,8 @@ from .const import (
     DEFAULT_REFILL_GALLON_MIN, DEFAULT_UPDATE_INTERVAL_HOURS, DOMAIN,
     CONF_DEVICES, GALLONS_PER_LITER,
 )
+
+from .delivery import account_reading, delivery_active, parse_timestamp
 
 _LOGGER = logging.getLogger(__name__)
 STORE_KEY = f"{DOMAIN}_state"
@@ -80,6 +83,9 @@ class TankUtilityCoordinator(DataUpdateCoordinator[dict[str, Any]]):
             raise UpdateFailed(f"Unable to list devices: {err}") from err
 
         result = {}
+        # Commit accounting only after every device update succeeds.
+        staged = deepcopy(self.state)
+        now = datetime.now(timezone.utc)
         for dev_id in self.devices:
             try:
                 js = await self.client.async_get_device(dev_id)
@@ -91,25 +97,27 @@ class TankUtilityCoordinator(DataUpdateCoordinator[dict[str, Any]]):
             consumption_types = [k for k, v in consumption_type.items() if v] if isinstance(consumption_type, dict) else []
             telemetry = device.get("telemetry") or []
             last_tlm = telemetry[0] if isinstance(telemetry, list) and telemetry else {}
-            level_pct = float(last.get("tank", 0.0))
+            try:
+                level_pct = float(last["tank"])
+            except (KeyError, TypeError, ValueError) as err:
+                raise UpdateFailed(f"Invalid tank level for {dev_id}") from err
             raw_capacity = device.get("capacity")
             capacity = self._normalize_capacity_to_gallons(raw_capacity)
             cap_mode = self.entry.options.get(CONF_CAPACITY_UNIT_MODE, DEFAULT_CAPACITY_UNIT_MODE)
             capacity_unit_detected = cap_mode if cap_mode in ("L", "gal") else ("L" if float(raw_capacity or 0) >= 600 else "gal")
             gallons = capacity * level_pct / 100.0
-            prev_gal = float(self.state["last_gallons"].get(dev_id, gallons))
-            prev_pct = (prev_gal / capacity * 100.0) if capacity else level_pct
-            delta_gal = gallons - prev_gal
-            delta_pct = level_pct - prev_pct
+            timestamp = parse_timestamp(last.get("time_iso"))
             pct_th = float(self.entry.options.get(CONF_REFILL_PERCENT_THRESHOLD, DEFAULT_REFILL_PERCENT_THRESHOLD))
             gal_th = float(self.entry.options.get(CONF_REFILL_GALLON_MIN, DEFAULT_REFILL_GALLON_MIN))
-            refill = (delta_pct >= pct_th) or (delta_gal >= gal_th)
-            consumed = 0.0 if refill else max(prev_gal - gallons, 0.0)
-            total_used = float(self.state["total_used"].get(dev_id, 0.0))
-            if not refill:
-                total_used += consumed
-            self.state["last_gallons"][dev_id] = gallons
-            self.state["total_used"][dev_id] = total_used
+            try:
+                if timestamp is None or timestamp > now:
+                    raise ValueError("Invalid or future reading timestamp")
+                delta_gal, consumed, total_used, delivery = account_reading(
+                    staged, dev_id, timestamp, capacity, level_pct, pct_th, gal_th
+                )
+            except ValueError as err:
+                raise UpdateFailed(f"Invalid reading for {dev_id}: {err}") from err
+            refill = delivery_active(delivery, now)
             temp_raw = last.get("temperature")
             temp_unit = self._detect_temp_unit(temp_raw)
             temp_c = self._normalize_temp_to_c(temp_raw, temp_unit)
@@ -126,7 +134,7 @@ class TankUtilityCoordinator(DataUpdateCoordinator[dict[str, Any]]):
                 "average_consumption": device.get("average_consumption"),
                 "avg_consumption_gpd": device.get("average_consumption"),
                 "estimated_fill_date": device.get("estimated_fill_date"), "last_updated": last.get("time_iso"),
-                "refill_detected": refill, "delta_gal": round(delta_gal, 3),
+                "refill_detected": refill, "last_delivery": delivery, "delta_gal": round(delta_gal, 3),
                 "consumed_gal": round(consumed, 3), "total_used_gal": round(total_used, 3),
                 "battery_warn": bool(device.get("battery_warn")), "battery_crit": bool(device.get("battery_crit")),
                 "battery_level": device.get("battery_level"), "orientation": device.get("orientation"),
@@ -135,5 +143,6 @@ class TankUtilityCoordinator(DataUpdateCoordinator[dict[str, Any]]):
                 "telemetry_time": last_tlm.get("tlm_time"), "telemetry_type": last_tlm.get("type"),
                 "telemetry_time_to_conn": last_tlm.get("time_to_conn"),
             }
-        await self.store.async_save({"last_gallons": self.state["last_gallons"], "total_used": self.state["total_used"]})
+        await self.store.async_save({key: value for key, value in staged.items() if key != "_loaded"})
+        self.state = staged
         return result

@@ -1,11 +1,15 @@
 from __future__ import annotations
 
+from homeassistant.core import callback
+from homeassistant.helpers.event import async_track_point_in_utc_time
+from homeassistant.util import dt as dt_util
 from homeassistant.components.binary_sensor import BinarySensorEntity, BinarySensorDeviceClass
 from homeassistant.helpers.entity import DeviceInfo, EntityCategory
 from homeassistant.helpers.update_coordinator import CoordinatorEntity
 from homeassistant.util import slugify
 
 from .const import DOMAIN
+from .delivery import delivery_active, delivery_attributes, delivery_expiry
 
 
 async def async_setup_entry(hass, entry, async_add_entities):
@@ -47,9 +51,49 @@ class DeliveryDetected(_Base):
         self._attr_icon = "mdi:truck-delivery"
         self._attr_suggested_object_id = slugify(f"{short_id}_delivery_detected")
 
+        self._cancel_expiry = None
+
+    @property
+    def _delivery(self):
+        return self.coordinator.data.get(self.dev_id, {}).get("last_delivery")
+
     @property
     def is_on(self):
-        return bool(self.coordinator.data[self.dev_id].get("refill_detected"))
+        return delivery_active(self._delivery, dt_util.utcnow())
+
+    @property
+    def extra_state_attributes(self):
+        return delivery_attributes(self._delivery)
+
+    async def async_added_to_hass(self):
+        await super().async_added_to_hass()
+        self.async_on_remove(self._clear_expiry)
+        self._schedule_expiry()
+
+    @callback
+    def _clear_expiry(self):
+        if self._cancel_expiry is not None:
+            self._cancel_expiry()
+            self._cancel_expiry = None
+
+    @callback
+    def _schedule_expiry(self):
+        self._clear_expiry()
+        expiry = delivery_expiry(self._delivery)
+        if expiry is not None and expiry > dt_util.utcnow():
+            self._cancel_expiry = async_track_point_in_utc_time(
+                self.hass, self._expire, expiry
+            )
+
+    @callback
+    def _expire(self, _now):
+        self._cancel_expiry = None
+        self.async_write_ha_state()
+
+    @callback
+    def _handle_coordinator_update(self):
+        self._schedule_expiry()
+        super()._handle_coordinator_update()
 
 
 class BatteryWarning(_Base):

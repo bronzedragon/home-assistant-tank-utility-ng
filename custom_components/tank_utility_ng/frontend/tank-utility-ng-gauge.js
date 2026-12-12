@@ -44,6 +44,8 @@ class TankUtilityNGGauge extends HTMLElement {
     }
   }
 
+  connectedCallback() { this._render(); }
+  disconnectedCallback() { clearTimeout(this._deliveryTimer); }
   set hass(hass) { this._hass = hass; this._render(); }
   getCardSize() { return 4; }
 
@@ -87,10 +89,19 @@ class TankUtilityNGGauge extends HTMLElement {
     const detectedAt = entity.attributes?.detected_at ?? (entity.state === "on" ? entity.last_changed : null);
     if (!detectedAt) return false;
     const changed = new Date(detectedAt).getTime();
-    return Number.isFinite(changed) && (Date.now() - changed) >= 0 && (Date.now() - changed) < 24 * 60 * 60 * 1000;
+    const now = Date.now();
+    const expires = entity.attributes?.expires_at
+      ? new Date(entity.attributes.expires_at).getTime()
+      : changed + 24 * 60 * 60 * 1000;
+    const active = Number.isFinite(changed) && Number.isFinite(expires) && changed <= now && now < expires;
+    if (active && this.isConnected) {
+      this._deliveryTimer = setTimeout(() => this._render(), Math.min(expires - now + 10, 2147483647));
+    }
+    return active;
   }
 
   _render() {
+    clearTimeout(this._deliveryTimer);
     if (!this._hass || !this._config || !this._root) return;
     const percent = Math.max(0, Math.min(100, this._num(this._config.tank_level, 0)));
     const capacity = this._num(this._config.tank_capacity, 0);
