@@ -9,6 +9,7 @@ from homeassistant.helpers.update_coordinator import CoordinatorEntity
 from homeassistant.util import dt as dt_util
 from homeassistant.util import slugify
 from .const import DOMAIN, PROPANE_KWH_PER_GALLON, GAL_PROPANE_TO_FT3
+from .delivery import parse_timestamp
 
 @dataclass(frozen=True)
 class Desc:
@@ -47,6 +48,7 @@ async def async_setup_entry(hass, entry, async_add_entities):
         for desc in DIAG_SENSORS:
             entities.append(TankUtilitySensor(coordinator, dev_id, desc))
         entities.append(TelemetryLastSeen(coordinator, dev_id))
+        entities.extend([LastDelivery(coordinator, dev_id), LastDeliveryQuantity(coordinator, dev_id)])
     async_add_entities(entities, update_before_add=True)
     hass.async_create_task(coordinator.async_request_refresh())
 
@@ -135,3 +137,41 @@ class TelemetryLastSeen(_Base):
         if tlm_time is None: return None
         try: return datetime.fromtimestamp(float(tlm_time),tz=timezone.utc)
         except Exception: return None
+
+
+class LastDelivery(_Base):
+    _attr_device_class = SensorDeviceClass.TIMESTAMP
+    _attr_icon = "mdi:truck-delivery"
+
+    def __init__(self, coordinator, dev_id):
+        super().__init__(coordinator, dev_id)
+        short_id = coordinator.data[dev_id].get("short_device_id") or dev_id
+        self._attr_unique_id = f"{short_id}_last_delivery"
+        self._attr_name = "Last Delivery"
+        self._attr_suggested_object_id = slugify(f"{short_id}_last_delivery")
+
+    @property
+    def native_value(self):
+        record = self.coordinator.data[self.dev_id].get("last_delivery") or {}
+        return parse_timestamp(record.get("detected_at"))
+
+
+class LastDeliveryQuantity(_Base):
+    _attr_native_unit_of_measurement = UnitOfVolume.GALLONS
+    _attr_icon = "mdi:truck-delivery-outline"
+
+    def __init__(self, coordinator, dev_id):
+        super().__init__(coordinator, dev_id)
+        short_id = coordinator.data[dev_id].get("short_device_id") or dev_id
+        self._attr_unique_id = f"{short_id}_last_delivery_quantity"
+        self._attr_name = "Last Delivery Quantity"
+        self._attr_suggested_object_id = slugify(f"{short_id}_last_delivery_quantity")
+
+    @property
+    def native_value(self):
+        record = self.coordinator.data[self.dev_id].get("last_delivery") or {}
+        return record.get("delivery_quantity")
+
+    @property
+    def extra_state_attributes(self):
+        return {"estimated": True}

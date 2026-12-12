@@ -9,7 +9,7 @@ A modern Home Assistant custom integration for Tank Utility propane tank monitor
 - Average consumption and estimated refill date
 - Gallons remaining and propane kWh equivalence
 - Energy Dashboard-compatible cumulative gas and energy sensors
-- Delivery detection and delivery-volume estimation groundwork
+- Persistent delivery timestamp and estimated delivery quantity
 - Battery and Wi-Fi telemetry diagnostics
 - Automatic temperature and volume-unit handling
 - Conservative configurable polling for Tank Utility API rate limits
@@ -52,6 +52,24 @@ orientation: sensor.house_tank_tank_capacity_orientation
 The card automatically selects the nearest included tank artwork for the reported capacity. Included horizontal artwork covers 250, 320, 500, 1000, 1500, 2000, and 4000 gallon tanks. Included vertical/manifold artwork covers 50, 120, 240 (2×120), 360 (3×120), and 480 (4×120) gallon configurations.
 
 Fill color defaults to red through 25%, amber through 50%, and green above 50%. A detected delivery is highlighted for up to 24 hours when a delivery timestamp is available, with backward-compatible behavior for the current delivery binary sensor.
+
+## Delivery tracking
+
+The existing Delivery Detected binary sensor remains on for 24 hours from
+the monitor reading that indicates a delivery, then turns off automatically
+without another API poll. Its attributes retain the last detected delivery
+timestamp, expiration time, estimated gallons, and before/after levels.
+
+Two additional sensors expose Last Delivery (timestamp) and Last Delivery
+Quantity (estimated US gallons). These retain their values after expiration and
+across restarts. The reading timestamp is not the exact time the delivery truck
+arrived. Quantity is estimated from the change in measured tank volume.
+
+On upgrade, existing cumulative consumption is preserved. The first valid
+reading establishes a timestamped baseline without counting an unknown
+pre-upgrade interval or fabricating a past delivery. Historical deliveries are
+not backfilled. Duplicate and out-of-order readings cannot create additional
+deliveries. The bundled card uses the existing delivery entity configuration.
 
 ## Manual installation
 
