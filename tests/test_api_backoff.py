@@ -163,6 +163,28 @@ class CoordinatorBackoffTests(unittest.IsolatedAsyncioTestCase):
             await self.coordinator._async_update_data()
         self.assertEqual(self.coordinator.api_backoff.failures, 0)
 
+    async def test_successful_poll_returns_and_saves_delivery_analytics(self):
+        instance = self.coordinator
+        instance.devices = ["test"]
+        instance.state = {"_loaded": True, "last_gallons": {}, "total_used": {}}
+        instance.entry = types.SimpleNamespace(options={"capacity_unit_mode": "gal"})
+        instance.store = types.SimpleNamespace(async_save=AsyncMock())
+        instance.client = types.SimpleNamespace(async_get_device=AsyncMock(side_effect=[
+            {"device": {"capacity": 320, "lastReading": {"tank": 25, "time_iso": "2024-12-12T07:22:28+00:00"}}},
+            {"device": {"capacity": 320, "lastReading": {"tank": 75, "time_iso": "2024-12-13T07:22:28+00:00"}}},
+            {"device": {"capacity": 320, "lastReading": {"tank": 70, "time_iso": "2024-12-14T07:22:28+00:00"}}},
+        ]))
+        self.assertEqual((await instance._async_update_data())["test"]["total_delivered_gal"], 0)
+        delivery_result = (await instance._async_update_data())["test"]
+        self.assertEqual(delivery_result["total_delivered_gal"], 160)
+        self.assertEqual(delivery_result["total_used_gal"], 0)
+        self.assertEqual(delivery_result["consumption_intervals"], [])
+        consumption_result = (await instance._async_update_data())["test"]
+        self.assertEqual(consumption_result["total_delivered_gal"], 160)
+        self.assertEqual(consumption_result["total_used_gal"], 16)
+        self.assertEqual(len(consumption_result["consumption_intervals"]), 1)
+        self.assertEqual(instance.store.async_save.await_args.args[0]["total_delivered_gal"]["test"], 160)
+
     async def test_multi_tank_failure_does_not_save_partial_accounting(self):
         instance = self.coordinator
         instance.devices = ["test-a", "test-b"]
@@ -178,7 +200,7 @@ class CoordinatorBackoffTests(unittest.IsolatedAsyncioTestCase):
         with self.assertRaises(UpdateFailed) as caught:
             await instance._async_update_data()
         self.assertEqual(caught.exception.retry_after, 10800)
-        self.assertEqual(instance.state["last_gallons"], {})
+        self.assertEqual(instance.state, {"_loaded": True, "last_gallons": {}, "total_used": {}})
         instance.store.async_save.assert_not_awaited()
         self.assertEqual(instance.client.async_get_device.await_count, 2)
         self.assertEqual(instance.api_backoff.failures, 1)

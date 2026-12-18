@@ -9,7 +9,8 @@ A modern Home Assistant custom integration for Tank Utility propane tank monitor
 - Average consumption and estimated refill date
 - Gallons remaining and propane kWh equivalence
 - Energy Dashboard-compatible cumulative gas and energy sensors
-- Persistent delivery timestamp and estimated delivery quantity
+- Persistent delivery timestamp, estimated delivery quantity, and cumulative delivered gallons
+- Native 45-day statistics charts and coverage-qualified 7/30-day consumption averages
 - Battery, Wi-Fi telemetry, reading freshness, and API poll diagnostics
 - Automatic session renewal and Home Assistant reauthentication
 - Automatic temperature and volume-unit handling
@@ -71,6 +72,80 @@ reading establishes a timestamped baseline without counting an unknown
 pre-upgrade interval or fabricating a past delivery. Historical deliveries are
 not backfilled. Duplicate and out-of-order readings cannot create additional
 deliveries. The bundled card uses the existing delivery entity configuration.
+
+## Historical analytics
+
+Tank Utility NG uses Home Assistant's Recorder statistics rather than
+inventing daily meter readings or downloading additional cloud history.
+
+| Entity (name suffix) | Meaning |
+| --- | --- |
+| Propane Consumption | Existing lifetime estimated gallons consumed; unchanged |
+| Propane Delivered | New cumulative estimated gallons of qualifying detected refills |
+| Consumption 7 Day Average | Observed rolling consumption rate (gal/day) over the last seven days |
+| Consumption 30 Day Average | Observed rolling consumption rate (gal/day) over the last thirty days |
+| Last Delivery | Timestamp of most recent detected delivery |
+| Last Delivery Quantity | Estimated gallons of that delivery, not an accumulating counter |
+
+Propane Delivered is a separate `total_increasing` sensor in US gallons,
+using the same refill detection criteria as the existing delivery sensor.
+It starts recording new detected deliveries from installation of this feature;
+it does not backfill an earlier delivery. The delivered total and rolling
+observation series persist with the existing accounting state. A qualifying
+delivery increments the delivered total once; duplicate readings, capacity
+changes and unqualified upward fluctuations cannot increment it. Consumption,
+gas volume and energy totals retain their existing behavior. Home Assistant
+establishes a statistics baseline at the first recorded value, so a delivery
+detected before that baseline may not appear as a daily change.
+
+The rolling rates are intentionally conservative: a reading interval is
+included only if its two observations span no more than 48 hours, it is
+entirely within the rolling window, its capacity did not change, and no
+delivery was detected in that interval. The rate is estimated gallons used
+divided by the observed duration, expressed as gallons per 24 hours. Rates
+remain unknown until at least 80% of the window is covered. The sensors expose
+the coverage percentage, observed hours, and minimum coverage. They update
+locally every 15 minutes from cached observations without additional API
+requests. Missing intervals are not treated as zero, and consumption across
+a missing interval is not interpolated. If the configured capacity changes,
+the rolling observation series starts again without resetting either
+cumulative total. The 48-hour analytical gap is independent of the stale
+reading alert option. These new rolling rates are not additional metered
+Energy Dashboard sources. The existing vendor-reported Average Consumption
+sensor is unchanged.
+
+### Native historical dashboard
+
+The [45-day historical card](examples/history-card.yaml) uses built-in Home
+Assistant statistics graphs for the tank's daily mean level, daily change
+in cumulative consumption, and daily change in cumulative deliveries. The
+optional [outdoor temperature card](examples/outdoor-temperature-card.yaml)
+shows daily observed minimum temperature from an existing local temperature
+sensor.
+
+1. Copy the YAML into a Manual card on your dashboard.
+2. Replace the example `sensor.house_tank_...` and `binary_sensor.house_tank_...`
+   IDs with the actual entity IDs shown under your tank's device page. New
+   entities may use the monitor's short ID instead of the existing device
+   name. For the optional temperature card, choose an existing outdoor
+   sensor with a numeric measurement state class.
+3. Ensure Recorder includes the source entities and allow long-term statistics
+   to compile.
+
+Consumption and delivered gallons use **change**, not **sum** or **mean**, of
+their cumulative statistics. The graphs group readings using the time they
+are recorded in Home Assistant; if a delayed poll discovers a change, it
+will appear on the poll's recorded day, not necessarily on the day the tank
+was physically used or refilled. Daily bars are estimates and may span
+several days of actual activity after a monitoring outage. No historical
+delivery data is fabricated. Current rolling averages additionally show
+coverage based on actual monitor reading times, and build up from the new
+observations. An outdoor temperature chart depends on your chosen sensor's
+recording coverage.
+
+The graphs intentionally use separate native charts for percentage,
+consumption, deliveries and temperature so each series has a readable
+scale. No additional custom card dependency is required.
 
 ## API diagnostics
 

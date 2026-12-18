@@ -167,6 +167,8 @@ class TankUtilityCoordinator(DataUpdateCoordinator[dict[str, Any]]):
                 "estimated_fill_date": device.get("estimated_fill_date"), "last_updated": last.get("time_iso"),
                 "refill_detected": refill, "last_delivery": delivery, "delta_gal": round(delta_gal, 3),
                 "consumed_gal": round(consumed, 3), "total_used_gal": round(total_used, 3),
+                "total_delivered_gal": round(staged.get("total_delivered_gal", {}).get(dev_id, 0.0), 3),
+                "consumption_intervals": staged.get("consumption_intervals", {}).get(dev_id, []),
                 "battery_warn": bool(device.get("battery_warn")), "battery_crit": bool(device.get("battery_crit")),
                 "battery_level": device.get("battery_level"), "orientation": device.get("orientation"),
                 "consumption_types": consumption_types, "telemetry_rssi": last_tlm.get("rssi"),
