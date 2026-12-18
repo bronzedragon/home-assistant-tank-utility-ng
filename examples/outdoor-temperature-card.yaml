@@ -1,0 +1,12 @@
+# Optional separate Manual card; use an existing outdoor temperature sensor
+# whose device class and state class support Recorder long-term statistics.
+type: statistics-graph
+title: Outdoor temperature — daily minimum
+chart_type: line
+days_to_show: 45
+period: day
+stat_types:
+  - min
+entities:
+  - entity: sensor.replace_with_outdoor_temperature
+    name: Minimum outdoor temperature

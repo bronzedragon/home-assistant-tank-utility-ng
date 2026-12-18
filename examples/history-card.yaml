@@ -1,0 +1,54 @@
+# Paste into a Home Assistant Manual card; replace the entity IDs with yours.
+type: vertical-stack
+cards:
+  - type: entities
+    title: Propane overview
+    entities:
+      - entity: sensor.house_tank_tank_level
+        name: Tank level
+      - entity: sensor.house_tank_gallons_remaining
+        name: Gallons remaining
+      - entity: sensor.house_tank_last_delivery
+        name: Last detected delivery
+      - entity: sensor.house_tank_last_delivery_quantity
+        name: Estimated delivery quantity
+      - entity: sensor.house_tank_consumption_7d_average
+        name: Observed 7-day average
+      - entity: sensor.house_tank_consumption_30d_average
+        name: Observed 30-day average
+      - entity: binary_sensor.house_tank_reading_stale
+        name: Stale tank reading
+  - type: statistics-graph
+    title: Tank level — daily mean
+    chart_type: line
+    days_to_show: 45
+    period: day
+    stat_types:
+      - mean
+    min_y_axis: 0
+    max_y_axis: 100
+    entities:
+      - entity: sensor.house_tank_tank_level
+        name: Tank level
+  - type: statistics-graph
+    title: Estimated propane used — daily change
+    chart_type: bar
+    days_to_show: 45
+    period: day
+    stat_types:
+      - change
+    min_y_axis: 0
+    entities:
+      - entity: sensor.house_tank_propane_consumption
+        name: Consumption
+  - type: statistics-graph
+    title: Estimated propane delivered — daily change
+    chart_type: bar
+    days_to_show: 45
+    period: day
+    stat_types:
+      - change
+    min_y_axis: 0
+    entities:
+      - entity: sensor.house_tank_propane_delivered_gal_total
+        name: Detected deliveries

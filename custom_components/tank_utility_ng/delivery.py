@@ -3,6 +3,10 @@ from datetime import datetime, timedelta, timezone
 from math import isfinite
 
 DELIVERY_WINDOW = timedelta(hours=24)
+ROLLING_MAX_GAP = timedelta(hours=48)
+ROLLING_MIN_COVERAGE = 0.8
+ROLLING_MAX_DAYS = 30
+ROLLING_MAX_INTERVALS = 4096
 
 
 def parse_timestamp(value):
@@ -68,15 +72,72 @@ def account_reading(state, device_id, timestamp, capacity, level, pct_threshold,
     consumed = max(-delta, 0.0)
     refill = delta > 0 and (delta / capacity * 100 >= pct_threshold or delta >= gal_threshold)
     if refill:
+        delivered_totals = state.setdefault("total_delivered_gal", {})
+        delivered_totals[device_id] = float(delivered_totals.get(device_id, 0.0)) + delta
         deliveries[device_id] = {
             "detected_at": timestamp.isoformat(),
             "delivery_quantity": round(delta, 3),
             "tank_level_before": round(previous / capacity * 100, 3),
             "tank_level_after": round(level, 3),
         }
+    # Rolling analytics are a new observation series, not a backfill.
+    # A capacity change invalidates the old rate baseline.
+    intervals_by_device = state.setdefault("consumption_intervals", {})
+    intervals = intervals_by_device.get(device_id, []) if comparable else []
+    cutoff = timestamp - timedelta(days=ROLLING_MAX_DAYS)
+    intervals = [
+        interval for interval in intervals
+        if (start := parse_timestamp(interval.get("start"))) is not None and start >= cutoff
+    ]
+    if (comparable and device_id in gallons_map and isfinite(previous)
+            and not refill and timedelta(0) < timestamp - previous_at <= ROLLING_MAX_GAP):
+        intervals.append({
+            "start": previous_at.isoformat(),
+            "end": timestamp.isoformat(),
+            "consumed_gal": consumed,
+        })
+    intervals_by_device[device_id] = intervals[-ROLLING_MAX_INTERVALS:]
+    # Initialize new totals only once an actual reading has been processed.
+    state.setdefault("total_delivered_gal", {}).setdefault(device_id, 0.0)
+
     total += consumed
     gallons_map[device_id] = gallons
     totals[device_id] = total
     timestamps[device_id] = timestamp.isoformat()
     capacities[device_id] = capacity
     return delta, consumed, total, deliveries.get(device_id)
+
+
+
+def rolling_consumption(intervals, now, days):
+    """Compute a rate from complete, non-overlapping observed intervals.
+
+    Refills, capacity changes, gaps over 48h and intervals spanning the
+    window boundary are not estimated. Suppress the rate below 80% coverage.
+    """
+    window_start = now - timedelta(days=days)
+    window_hours = days * 24
+    observed_hours = 0.0
+    consumed_gallons = 0.0
+    previous_end = None
+    for interval in intervals:
+        start = parse_timestamp(interval.get("start"))
+        end = parse_timestamp(interval.get("end"))
+        amount = interval.get("consumed_gal")
+        if (
+            start is None or end is None or not window_start <= start < end <= now
+            or end - start > ROLLING_MAX_GAP
+            or (previous_end is not None and start < previous_end)
+            or not isinstance(amount, (int, float)) or not isfinite(amount) or amount < 0
+        ):
+            continue
+        observed_hours += (end - start).total_seconds() / 3600
+        consumed_gallons += amount
+        previous_end = end
+    coverage = min(1.0, observed_hours / window_hours)
+    return {
+        "rate_gpd": (round(consumed_gallons * 24 / observed_hours, 3)
+                     if observed_hours > 0 and coverage >= ROLLING_MIN_COVERAGE else None),
+        "observed_hours": round(observed_hours, 3),
+        "coverage_percent": round(coverage * 100, 1),
+    }
