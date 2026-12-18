@@ -1,4 +1,26 @@
 {
+  "config": {
+    "step": {
+      "user": {
+        "title": "Tank Utility NG",
+        "description": "Enter your Tank Utility email/password. Devices will be auto-discovered."
+      },
+      "reauth_confirm": {
+        "title": "Reauthenticate Tank Utility NG",
+        "description": "Enter the current password for the configured Tank Utility account.",
+        "data": {
+          "password": "Password"
+        }
+      }
+    },
+    "error": {
+      "cannot_connect": "Failed to connect or authenticate.",
+      "invalid_auth": "Invalid email or password."
+    },
+    "abort": {
+      "reauth_successful": "Reauthentication successful."
+    }
+  },
   "options": {
     "step": {
       "init": {
@@ -7,7 +29,8 @@
           "temp_unit_mode": "Temperature unit reported by Tank Utility",
           "capacity_unit_mode": "Tank capacity unit reported by Tank Utility",
           "refill_percent_threshold": "Refill detection threshold (% increase)",
-          "refill_gallon_min": "Refill detection threshold (gallons increase)"
+          "refill_gallon_min": "Refill detection threshold (gallons increase)",
+          "reading_stale_hours": "Reading stale threshold (hours)"
         }
       }
     }

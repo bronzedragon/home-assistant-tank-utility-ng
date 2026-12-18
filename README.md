@@ -10,9 +10,10 @@ A modern Home Assistant custom integration for Tank Utility propane tank monitor
 - Gallons remaining and propane kWh equivalence
 - Energy Dashboard-compatible cumulative gas and energy sensors
 - Persistent delivery timestamp and estimated delivery quantity
-- Battery and Wi-Fi telemetry diagnostics
+- Battery, Wi-Fi telemetry, reading freshness, and API poll diagnostics
+- Automatic session renewal and Home Assistant reauthentication
 - Automatic temperature and volume-unit handling
-- Conservative configurable polling for Tank Utility API rate limits
+- Configurable polling with conservative adaptive backoff for rate limits and outages
 - Entity-ID migration guidance
 - Local Home Assistant brand icon support
 - HACS-managed installation and updates
@@ -70,6 +71,63 @@ reading establishes a timestamped baseline without counting an unknown
 pre-upgrade interval or fabricating a past delivery. Historical deliveries are
 not backfilled. Duplicate and out-of-order readings cannot create additional
 deliveries. The bundled card uses the existing delivery entity configuration.
+
+## API diagnostics
+
+Last Successful Poll records when Home Assistant finished a successful device
+refresh. Last Reading continues to report when the tank monitor measured the
+level. Last Successful Authentication records a successful session renewal
+during the current integration runtime as observed on a successful poll, and
+may initially be unknown when an existing session is reused. Both timestamps
+remain visible if a later poll fails. Diagnostic timestamps do not modify consumption
+totals. The integration’s application-level authentication and API debug messages
+exclude response bodies, session credentials and sensitive request URLs.
+
+Reading Age shows the elapsed hours since the last valid monitor reading.
+Reading Stale is a problem binary sensor that turns on at a configurable
+age threshold (48 hours by default, adjustable from 6 to 168 hours in options).
+Both are refreshed locally every 15 minutes and remain usable during a failed
+poll when a cached reading is available. Last Reading also retains its cached
+timestamp. No additional API requests are needed for these timer updates.
+API Connected indicates whether the most recent full coordinator poll succeeded;
+it is not a continuous network connectivity test. A successful API poll can
+still return an old monitor reading.
+
+If a data request receives a 401, the client makes one session renewal using
+the configured credentials and retries that read once. A denied request (403),
+failed authentication, or repeated 401 requires reauthentication through
+Home Assistant. Reauthentication preserves the configured devices and options.
+Other HTTP failures are not immediately retried. These diagnostics and
+renewal behavior do not change delivery or consumption accounting.
+
+### API cooldown and outage recovery
+
+When a coordinated refresh receives HTTP 429, a 5xx server error, or a
+connection failure or timeout, Tank Utility NG postpones further refreshes.
+The first wait is at least the configured normal polling interval. Consecutive
+transient failures double the locally generated delay (up to 24 hours); a valid
+longer server `Retry-After` delay takes precedence. Both seconds and HTTP
+dates are supported. With the default two-hour interval, successive waits
+are 2, 4, 8, 16, and 24 hours unless the server requires a longer wait.
+
+An early manual entity refresh during a cooldown does not send any request
+to the service. Cooling down does not trigger reauthentication or change
+the consumption totals. The normal interval resumes only after a successful
+complete refresh. Authentication failures continue to use the reauthentication
+flow; other non-transient errors continue with normal polling.
+
+API Backoff Active shows whether the local cooldown is in effect, with
+`reason` (rate_limited, service_unavailable, or connection_error) and
+`consecutive_failures` attributes. Next API Retry shows the earliest eligible
+retry timestamp while cooling down, rather than a guaranteed exact poll time.
+The diagnostic entities are updated locally each minute, without API requests.
+They remain available during a failed poll when a device has cached data.
+
+Cooldown and failure streak are runtime-local; restarting Home Assistant or
+reloading the integration resets this local state. Home Assistant's coordinator
+retry scheduling also handles automatic first-refresh setup retries. The
+adaptive policy applies to coordinator polling, not interactive configuration
+or reauthentication flows. No new cloud endpoints are used.
 
 ## Manual installation
 
