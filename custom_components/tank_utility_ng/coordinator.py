@@ -5,6 +5,8 @@ from copy import deepcopy
 from datetime import datetime, timedelta, timezone
 from typing import Any
 
+import aiohttp
+
 from homeassistant.config_entries import ConfigEntry
 from homeassistant.core import HomeAssistant
 from homeassistant.exceptions import ConfigEntryAuthFailed
@@ -20,6 +22,7 @@ from .const import (
 )
 
 from .delivery import account_reading, delivery_active, parse_timestamp
+from .backoff import ApiBackoff, TransientApiError
 
 _LOGGER = logging.getLogger(__name__)
 STORE_KEY = f"{DOMAIN}_state"
@@ -33,9 +36,11 @@ class TankUtilityCoordinator(DataUpdateCoordinator[dict[str, Any]]):
         self.devices: list[str] = entry.data.get(CONF_DEVICES, [])
         self.store = Store(hass, STORE_VERSION, STORE_KEY)
         self.state: dict[str, Any] = {"last_gallons": {}, "total_used": {}, "_loaded": False}
+        interval = timedelta(hours=int(entry.options.get(CONF_UPDATE_INTERVAL_HOURS, DEFAULT_UPDATE_INTERVAL_HOURS)))
+        self.api_backoff = ApiBackoff(interval.total_seconds())
         super().__init__(
             hass=hass, logger=_LOGGER, name=DOMAIN, config_entry=entry,
-            update_interval=timedelta(hours=int(entry.options.get(CONF_UPDATE_INTERVAL_HOURS, DEFAULT_UPDATE_INTERVAL_HOURS))),
+            update_interval=interval,
         )
 
     def _detect_temp_unit(self, temp: float | None) -> str | None:
@@ -72,6 +77,27 @@ class TankUtilityCoordinator(DataUpdateCoordinator[dict[str, Any]]):
         return cap * GALLONS_PER_LITER if cap >= 600 else cap
 
     async def _async_update_data(self) -> dict[str, Any]:
+        """Honor cooldowns even when a manual refresh is requested."""
+        remaining = self.api_backoff.remaining_seconds
+        if remaining:
+            raise UpdateFailed("Tank Utility API cooldown in progress", retry_after=remaining)
+        try:
+            result = await self._async_poll_data()
+        except TransientApiError as err:
+            delay = self.api_backoff.defer(err.reason, err.retry_after)
+            raise UpdateFailed(str(err), retry_after=delay) from None
+        except (aiohttp.ClientError, TimeoutError):
+            delay = self.api_backoff.defer("connection_error")
+            raise UpdateFailed("Tank Utility connection unavailable", retry_after=delay) from None
+        except ConfigEntryAuthFailed:
+            # Authentication failure is handled by HA's reauthentication flow.
+            self.api_backoff.reset()
+            raise
+        # Only a complete successful refresh resets the failure streak.
+        self.api_backoff.reset()
+        return result
+
+    async def _async_poll_data(self) -> dict[str, Any]:
         if not self.state.get("_loaded"):
             stored = await self.store.async_load()
             if stored:
@@ -80,7 +106,7 @@ class TankUtilityCoordinator(DataUpdateCoordinator[dict[str, Any]]):
         try:
             if not self.devices:
                 self.devices = await self.client.async_list_devices()
-        except ConfigEntryAuthFailed:
+        except (ConfigEntryAuthFailed, TransientApiError, aiohttp.ClientError, TimeoutError):
             raise
         except Exception:
             raise UpdateFailed("Unable to list Tank Utility devices") from None
@@ -92,7 +118,7 @@ class TankUtilityCoordinator(DataUpdateCoordinator[dict[str, Any]]):
         for dev_id in self.devices:
             try:
                 js = await self.client.async_get_device(dev_id)
-            except ConfigEntryAuthFailed:
+            except (ConfigEntryAuthFailed, TransientApiError, aiohttp.ClientError, TimeoutError):
                 raise
             except Exception:
                 raise UpdateFailed("Unable to retrieve Tank Utility device data") from None

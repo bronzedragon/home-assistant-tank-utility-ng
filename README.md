@@ -13,7 +13,7 @@ A modern Home Assistant custom integration for Tank Utility propane tank monitor
 - Battery, Wi-Fi telemetry, reading freshness, and API poll diagnostics
 - Automatic session renewal and Home Assistant reauthentication
 - Automatic temperature and volume-unit handling
-- Conservative configurable polling for Tank Utility API rate limits
+- Configurable polling with conservative adaptive backoff for rate limits and outages
 - Entity-ID migration guidance
 - Local Home Assistant brand icon support
 - HACS-managed installation and updates
@@ -97,9 +97,37 @@ If a data request receives a 401, the client makes one session renewal using
 the configured credentials and retries that read once. A denied request (403),
 failed authentication, or repeated 401 requires reauthentication through
 Home Assistant. Reauthentication preserves the configured devices and options.
-Other HTTP failures (including rate limits) are not immediately retried.
-These diagnostics and renewal behavior do not change delivery or consumption
-accounting.
+Other HTTP failures are not immediately retried. These diagnostics and
+renewal behavior do not change delivery or consumption accounting.
+
+### API cooldown and outage recovery
+
+When a coordinated refresh receives HTTP 429, a 5xx server error, or a
+connection failure or timeout, Tank Utility NG postpones further refreshes.
+The first wait is at least the configured normal polling interval. Consecutive
+transient failures double the locally generated delay (up to 24 hours); a valid
+longer server `Retry-After` delay takes precedence. Both seconds and HTTP
+dates are supported. With the default two-hour interval, successive waits
+are 2, 4, 8, 16, and 24 hours unless the server requires a longer wait.
+
+An early manual entity refresh during a cooldown does not send any request
+to the service. Cooling down does not trigger reauthentication or change
+the consumption totals. The normal interval resumes only after a successful
+complete refresh. Authentication failures continue to use the reauthentication
+flow; other non-transient errors continue with normal polling.
+
+API Backoff Active shows whether the local cooldown is in effect, with
+`reason` (rate_limited, service_unavailable, or connection_error) and
+`consecutive_failures` attributes. Next API Retry shows the earliest eligible
+retry timestamp while cooling down, rather than a guaranteed exact poll time.
+The diagnostic entities are updated locally each minute, without API requests.
+They remain available during a failed poll when a device has cached data.
+
+Cooldown and failure streak are runtime-local; restarting Home Assistant or
+reloading the integration resets this local state. Home Assistant's coordinator
+retry scheduling also handles automatic first-refresh setup retries. The
+adaptive policy applies to coordinator polling, not interactive configuration
+or reauthentication flows. No new cloud endpoints are used.
 
 ## Manual installation
 

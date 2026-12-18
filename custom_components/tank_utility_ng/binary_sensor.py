@@ -22,7 +22,7 @@ async def async_setup_entry(hass, entry, async_add_entities):
         entities.append(DeliveryDetected(coordinator, dev_id))
         entities.append(BatteryWarning(coordinator, dev_id))
         entities.append(BatteryCritical(coordinator, dev_id))
-        entities.extend([ReadingStale(coordinator, dev_id), ApiConnected(coordinator, dev_id)])
+        entities.extend([ReadingStale(coordinator, dev_id), ApiConnected(coordinator, dev_id), ApiBackoffActive(coordinator, dev_id)])
     async_add_entities(entities, update_before_add=True)
 
 
@@ -192,3 +192,39 @@ class ApiConnected(_Base):
     @property
     def is_on(self):
         return self.coordinator.last_update_success
+
+class ApiBackoffActive(_Base):
+    """Expose the current coordinated poll cooldown, even during failed polls."""
+    _attr_device_class = BinarySensorDeviceClass.PROBLEM
+    _attr_entity_category = EntityCategory.DIAGNOSTIC
+    _attr_name = "API Backoff Active"
+    _attr_icon = "mdi:cloud-clock-outline"
+
+    def __init__(self, coordinator, dev_id):
+        super().__init__(coordinator, dev_id)
+        short_id = coordinator.data[dev_id].get("short_device_id") or dev_id
+        self._attr_unique_id = f"{short_id}_api_backoff_active"
+        self._attr_suggested_object_id = slugify(f"{short_id}_api_backoff_active")
+
+    @property
+    def available(self):
+        return self.dev_id in (self.coordinator.data or {})
+
+    @property
+    def is_on(self):
+        return self.coordinator.api_backoff.remaining_seconds > 0
+
+    @property
+    def extra_state_attributes(self):
+        backoff = self.coordinator.api_backoff
+        return {"reason": backoff.reason, "consecutive_failures": backoff.failures}
+
+    async def async_added_to_hass(self):
+        await super().async_added_to_hass()
+        self.async_on_remove(async_track_time_interval(
+            self.hass, self._tick, timedelta(minutes=1)
+        ))
+
+    @callback
+    def _tick(self, _now):
+        self.async_write_ha_state()

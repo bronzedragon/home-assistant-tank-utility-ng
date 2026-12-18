@@ -11,6 +11,7 @@ from homeassistant.helpers.aiohttp_client import async_get_clientsession
 from homeassistant.exceptions import ConfigEntryAuthFailed
 
 from .const import API_BASE, ENDPOINT_TOKEN, ENDPOINT_DEVICES
+from .backoff import TransientApiError, parse_retry_after
 
 _LOGGER = logging.getLogger(__name__)
 
@@ -33,8 +34,12 @@ class TankUtilityClient:
     def _check_status(response) -> None:
         # Avoid ClientResponseError: its URL may contain session information.
         if not 200 <= response.status < 300:
-            if response.status == 429:
-                raise RuntimeError("Tank Utility rate limit reached; wait for the next scheduled refresh")
+            if response.status == 429 or 500 <= response.status < 600:
+                reason = "rate_limited" if response.status == 429 else "service_unavailable"
+                retry_after = parse_retry_after(
+                    response.headers.get("Retry-After"), datetime.now(timezone.utc)
+                )
+                raise TransientApiError(reason, retry_after)
             raise RuntimeError(f"Tank Utility HTTP status {response.status}")
 
     async def async_authenticate(self) -> str:
@@ -43,13 +48,13 @@ class TankUtilityClient:
         _LOGGER.debug("Requesting Tank Utility session")
 
         async with self._session.get(url, auth=auth) as resp:
-            body_text = await resp.text()
             _LOGGER.debug("Token response status=%s", resp.status)
 
             if resp.status in (401, 403):
                 raise ConfigEntryAuthFailed("Invalid credentials")
             self._check_status(resp)
 
+            body_text = await resp.text()
             js = _maybe_json(body_text)
             if isinstance(js, dict) and js.get("token"):
                 self._token = js["token"]

@@ -12,9 +12,10 @@ class AuthFailed(Exception):
 
 
 class Response:
-    def __init__(self, status, body):
+    def __init__(self, status, body, headers=None):
         self.status = status
         self.body = body
+        self.headers = headers or {}
 
     async def __aenter__(self):
         return self
@@ -150,6 +151,47 @@ class ApiDiagnosticsTests(unittest.IsolatedAsyncioTestCase):
         self.client._token = "TEST_SESSION"
         with self.assertRaises(RuntimeError):
             await self.client.async_list_devices()
+        self.assertEqual(session.requests, 1)
+
+    async def test_rate_limit_header_is_preserved_without_retry(self):
+        session = SequenceSession(Response(429, "private response", {"Retry-After": "14400"}))
+        self.client._session = session
+        self.client._token = "TEST_SESSION"
+        with self.assertRaises(self.api.TransientApiError) as caught:
+            await self.client.async_list_devices()
+        self.assertEqual(caught.exception.reason, "rate_limited")
+        self.assertEqual(caught.exception.retry_after, 14400)
+        self.assertEqual(session.requests, 1)
+        self.assertNotIn("private response", str(caught.exception))
+
+    async def test_auth_rate_limit_stops_without_body_or_retry(self):
+        class UnreadableResponse(Response):
+            async def text(self):
+                raise AssertionError("Do not read rate-limited response body")
+        session = SequenceSession(UnreadableResponse(429, "private response", {"Retry-After": "7200"}))
+        self.client._session = session
+        with self.assertRaises(self.api.TransientApiError) as caught:
+            await self.client.async_authenticate()
+        self.assertEqual(caught.exception.retry_after, 7200)
+        self.assertEqual(session.requests, 1)
+
+    async def test_server_error_is_transient(self):
+        session = SequenceSession(Response(503, "private response", {"Retry-After": "3600"}))
+        self.client._session = session
+        self.client._token = "TEST_SESSION"
+        with self.assertRaises(self.api.TransientApiError) as caught:
+            await self.client.async_get_device("test")
+        self.assertEqual(caught.exception.reason, "service_unavailable")
+        self.assertEqual(caught.exception.retry_after, 3600)
+        self.assertEqual(session.requests, 1)
+
+    async def test_other_client_error_does_not_trigger_transient_backoff(self):
+        session = SequenceSession(Response(400, "private response"))
+        self.client._session = session
+        self.client._token = "TEST_SESSION"
+        with self.assertRaises(RuntimeError) as caught:
+            await self.client.async_list_devices()
+        self.assertNotIsInstance(caught.exception, self.api.TransientApiError)
         self.assertEqual(session.requests, 1)
 
     async def test_authentication_failure_clears_cached_session(self):

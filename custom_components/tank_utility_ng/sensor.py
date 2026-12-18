@@ -52,7 +52,7 @@ async def async_setup_entry(hass, entry, async_add_entities):
         entities.extend([PropaneConsumedGallonsTotal(coordinator, dev_id), GasConsumedFt3Total(coordinator, dev_id), EnergyConsumedKwhTotal(coordinator, dev_id), PropaneEnergyRemainingKwh(coordinator, dev_id)])
         for desc in DIAG_SENSORS:
             entities.append(TankUtilitySensor(coordinator, dev_id, desc))
-        entities.extend([TelemetryLastSeen(coordinator, dev_id), ReadingAge(coordinator, dev_id)])
+        entities.extend([TelemetryLastSeen(coordinator, dev_id), ReadingAge(coordinator, dev_id), NextApiRetry(coordinator, dev_id)])
         entities.extend([LastDelivery(coordinator, dev_id), LastDeliveryQuantity(coordinator, dev_id)])
     async_add_entities(entities, update_before_add=True)
     hass.async_create_task(coordinator.async_request_refresh())
@@ -217,6 +217,38 @@ class ReadingAge(_Base):
         await super().async_added_to_hass()
         self.async_on_remove(async_track_time_interval(
             self.hass, self._tick, timedelta(minutes=15)
+        ))
+
+    @callback
+    def _tick(self, _now):
+        self.async_write_ha_state()
+
+class NextApiRetry(_Base):
+    """Earliest eligible retry time, not a promise of an exact scheduled poll."""
+    _attr_device_class = SensorDeviceClass.TIMESTAMP
+    _attr_entity_category = EntityCategory.DIAGNOSTIC
+    _attr_name = "Next API Retry"
+    _attr_icon = "mdi:clock-check-outline"
+
+    def __init__(self, coordinator, dev_id):
+        super().__init__(coordinator, dev_id)
+        short_id = coordinator.data[dev_id].get("short_device_id") or dev_id
+        self._attr_unique_id = f"{short_id}_next_api_retry"
+        self._attr_suggested_object_id = slugify(f"{short_id}_next_api_retry")
+
+    @property
+    def available(self):
+        return self.dev_id in (self.coordinator.data or {})
+
+    @property
+    def native_value(self):
+        backoff = self.coordinator.api_backoff
+        return backoff.retry_at if backoff.remaining_seconds else None
+
+    async def async_added_to_hass(self):
+        await super().async_added_to_hass()
+        self.async_on_remove(async_track_time_interval(
+            self.hass, self._tick, timedelta(minutes=1)
         ))
 
     @callback
