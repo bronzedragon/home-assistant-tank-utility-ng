@@ -26,6 +26,16 @@ class Response:
         return self.body
 
 
+class SequenceSession:
+    def __init__(self, *responses):
+        self.responses = list(responses)
+        self.requests = 0
+
+    def get(self, *args, **kwargs):
+        self.requests += 1
+        return self.responses.pop(0)
+
+
 class Session:
     def __init__(self, response):
         self.response = response
@@ -99,6 +109,48 @@ class ApiDiagnosticsTests(unittest.IsolatedAsyncioTestCase):
             await self.client.async_list_devices()
         self.assertNotIn("TEST_PRIVATE_BODY", str(caught.exception))
         self.assertNotIn("TEST_SESSION", str(caught.exception))
+
+    async def test_expired_session_renews_once(self):
+        session = SequenceSession(
+            Response(401, "expired"),
+            Response(200, '{"token":"NEW_TEST_SESSION"}'),
+            Response(200, '{"device":{"capacity":320}}'),
+        )
+        self.client._session = session
+        self.client._token = "OLD_TEST_SESSION"
+        self.assertEqual(await self.client.async_get_device("test"), {"device":{"capacity":320}})
+        self.assertEqual(session.requests, 3)
+        self.assertIsNotNone(self.client.last_successful_authentication)
+
+    async def test_repeated_401_does_not_loop(self):
+        session = SequenceSession(
+            Response(401, "expired"),
+            Response(200, '{"token":"NEW_TEST_SESSION"}'),
+            Response(401, "rejected"),
+        )
+        self.client._session = session
+        self.client._token = "OLD_TEST_SESSION"
+        with self.assertRaises(AuthFailed):
+            await self.client.async_list_devices()
+        self.assertEqual(session.requests, 3)
+        self.assertIsNone(self.client._token)
+
+    async def test_403_is_not_retried(self):
+        session = SequenceSession(Response(403, "denied"))
+        self.client._session = session
+        self.client._token = "TEST_SESSION"
+        with self.assertRaises(AuthFailed):
+            await self.client.async_list_devices()
+        self.assertEqual(session.requests, 1)
+        self.assertIsNone(self.client._token)
+
+    async def test_rate_limit_is_not_retried(self):
+        session = SequenceSession(Response(429, "limited"))
+        self.client._session = session
+        self.client._token = "TEST_SESSION"
+        with self.assertRaises(RuntimeError):
+            await self.client.async_list_devices()
+        self.assertEqual(session.requests, 1)
 
     async def test_authentication_failure_clears_cached_session(self):
         self.client._token = "TEST_SESSION"

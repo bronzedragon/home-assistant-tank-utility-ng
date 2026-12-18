@@ -72,48 +72,38 @@ class TankUtilityClient:
             return self._token
         return await self.async_authenticate()
 
+    async def _read(self, path: str):
+        """Fetch configured account data; permit one renewal for an expired session."""
+        for attempt in range(2):
+            token = await self._ensure_token()
+            url = f"{API_BASE}{path}?token={token}"
+            async with self._session.get(url) as resp:
+                _LOGGER.debug("Tank Utility data response status=%s", resp.status)
+                if resp.status in (401, 403):
+                    self._token = None
+                    if resp.status == 403 or attempt == 1:
+                        raise ConfigEntryAuthFailed("Tank Utility authentication required")
+                else:
+                    self._check_status(resp)
+                    return _maybe_json(await resp.text())
+            # A 401 can mean the existing session expired. The response has
+            # been released; renew once using the configured account credentials.
+            _LOGGER.debug("Tank Utility session expired; renewing once")
+
     async def async_list_devices(self) -> list[str]:
-        token = await self._ensure_token()
-        url = f"{API_BASE}{ENDPOINT_DEVICES}?token={token}"
         _LOGGER.debug("Listing configured Tank Utility devices")
-
-        async with self._session.get(url) as resp:
-            body_text = await resp.text()
-            _LOGGER.debug("Devices response status=%s", resp.status)
-
-            if resp.status in (401, 403):
-                self._token = None
-                raise ConfigEntryAuthFailed("Token expired")
-            self._check_status(resp)
-
-            js = _maybe_json(body_text)
-            if isinstance(js, list):
-                return [str(x) for x in js]
-
-            if isinstance(js, dict):
-                devices = js.get("devices") or js.get("deviceIds") or []
-                if isinstance(devices, list):
-                    return [str(x) for x in devices]
-
-            raise RuntimeError("Unexpected devices response format")
+        js = await self._read(ENDPOINT_DEVICES)
+        if isinstance(js, list):
+            return [str(x) for x in js]
+        if isinstance(js, dict):
+            devices = js.get("devices") or js.get("deviceIds") or []
+            if isinstance(devices, list):
+                return [str(x) for x in devices]
+        raise RuntimeError("Unexpected devices response format")
 
     async def async_get_device(self, device_id: str) -> dict[str, Any]:
-        token = await self._ensure_token()
-        url = f"{API_BASE}{ENDPOINT_DEVICES}/{device_id}?token={token}"
         _LOGGER.debug("Fetching configured tank reading")
-
-        async with self._session.get(url) as resp:
-            body_text = await resp.text()
-            _LOGGER.debug("Device response status=%s", resp.status)
-
-            if resp.status in (401, 403):
-                self._token = None
-                raise ConfigEntryAuthFailed("Token expired")
-            self._check_status(resp)
-
-            # TankUtility sometimes returns JSON with content-type text/plain.
-            js = _maybe_json(body_text)
-            if isinstance(js, dict):
-                return js
-
-            raise RuntimeError("Unexpected device response format")
+        js = await self._read(f"{ENDPOINT_DEVICES}/{device_id}")
+        if isinstance(js, dict):
+            return js
+        raise RuntimeError("Unexpected device response format")

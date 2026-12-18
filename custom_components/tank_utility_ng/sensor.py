@@ -1,15 +1,18 @@
 from __future__ import annotations
 
 from dataclasses import dataclass
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 from homeassistant.components.sensor import SensorEntity, SensorDeviceClass, SensorStateClass
-from homeassistant.const import PERCENTAGE, UnitOfTemperature, UnitOfVolume
+from homeassistant.const import PERCENTAGE, UnitOfTemperature, UnitOfTime, UnitOfVolume
+from homeassistant.core import callback
+from homeassistant.helpers.event import async_track_time_interval
 from homeassistant.helpers.entity import DeviceInfo, EntityCategory
 from homeassistant.helpers.update_coordinator import CoordinatorEntity
 from homeassistant.util import dt as dt_util
 from homeassistant.util import slugify
 from .const import DOMAIN, PROPANE_KWH_PER_GALLON, GAL_PROPANE_TO_FT3
 from .delivery import parse_timestamp
+from .diagnostics import reading_age_hours
 
 @dataclass(frozen=True)
 class Desc:
@@ -49,7 +52,7 @@ async def async_setup_entry(hass, entry, async_add_entities):
         entities.extend([PropaneConsumedGallonsTotal(coordinator, dev_id), GasConsumedFt3Total(coordinator, dev_id), EnergyConsumedKwhTotal(coordinator, dev_id), PropaneEnergyRemainingKwh(coordinator, dev_id)])
         for desc in DIAG_SENSORS:
             entities.append(TankUtilitySensor(coordinator, dev_id, desc))
-        entities.append(TelemetryLastSeen(coordinator, dev_id))
+        entities.extend([TelemetryLastSeen(coordinator, dev_id), ReadingAge(coordinator, dev_id)])
         entities.extend([LastDelivery(coordinator, dev_id), LastDeliveryQuantity(coordinator, dev_id)])
     async_add_entities(entities, update_before_add=True)
     hass.async_create_task(coordinator.async_request_refresh())
@@ -79,7 +82,7 @@ class TankUtilitySensor(_Base):
         self._attr_icon = desc.icon
     @property
     def available(self):
-        if self.desc.key in ("last_successful_poll", "last_successful_authentication"):
+        if self.desc.key in ("last_successful_poll", "last_successful_authentication", "last_updated"):
             # Preserve the last successful timestamps when a later poll fails.
             return self.dev_id in (self.coordinator.data or {})
         return super().available
@@ -184,3 +187,38 @@ class LastDeliveryQuantity(_Base):
     @property
     def extra_state_attributes(self):
         return {"estimated": True}
+
+
+class ReadingAge(_Base):
+    """Age of cached monitor reading; the local timer never polls the API."""
+    _attr_device_class = SensorDeviceClass.DURATION
+    _attr_native_unit_of_measurement = UnitOfTime.HOURS
+    _attr_entity_category = EntityCategory.DIAGNOSTIC
+    _attr_name = "Reading Age"
+    _attr_icon = "mdi:clock-outline"
+    _attr_suggested_display_precision = 1
+
+    def __init__(self, coordinator, dev_id):
+        super().__init__(coordinator, dev_id)
+        short_id = coordinator.data[dev_id].get("short_device_id") or dev_id
+        self._attr_unique_id = f"{short_id}_reading_age"
+        self._attr_suggested_object_id = slugify(f"{short_id}_reading_age")
+
+    @property
+    def native_value(self):
+        timestamp = (self.coordinator.data or {}).get(self.dev_id, {}).get("last_updated")
+        return reading_age_hours(timestamp, dt_util.utcnow())
+
+    @property
+    def available(self):
+        return self.native_value is not None
+
+    async def async_added_to_hass(self):
+        await super().async_added_to_hass()
+        self.async_on_remove(async_track_time_interval(
+            self.hass, self._tick, timedelta(minutes=15)
+        ))
+
+    @callback
+    def _tick(self, _now):
+        self.async_write_ha_state()

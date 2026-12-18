@@ -10,7 +10,8 @@ A modern Home Assistant custom integration for Tank Utility propane tank monitor
 - Gallons remaining and propane kWh equivalence
 - Energy Dashboard-compatible cumulative gas and energy sensors
 - Persistent delivery timestamp and estimated delivery quantity
-- Battery and Wi-Fi telemetry diagnostics
+- Battery, Wi-Fi telemetry, reading freshness, and API poll diagnostics
+- Automatic session renewal and Home Assistant reauthentication
 - Automatic temperature and volume-unit handling
 - Conservative configurable polling for Tank Utility API rate limits
 - Entity-ID migration guidance
@@ -81,6 +82,24 @@ may initially be unknown when an existing session is reused. Both timestamps
 remain visible if a later poll fails. Diagnostic timestamps do not modify consumption
 totals. The integration’s application-level authentication and API debug messages
 exclude response bodies, session credentials and sensitive request URLs.
+
+Reading Age shows the elapsed hours since the last valid monitor reading.
+Reading Stale is a problem binary sensor that turns on at a configurable
+age threshold (48 hours by default, adjustable from 6 to 168 hours in options).
+Both are refreshed locally every 15 minutes and remain usable during a failed
+poll when a cached reading is available. Last Reading also retains its cached
+timestamp. No additional API requests are needed for these timer updates.
+API Connected indicates whether the most recent full coordinator poll succeeded;
+it is not a continuous network connectivity test. A successful API poll can
+still return an old monitor reading.
+
+If a data request receives a 401, the client makes one session renewal using
+the configured credentials and retries that read once. A denied request (403),
+failed authentication, or repeated 401 requires reauthentication through
+Home Assistant. Reauthentication preserves the configured devices and options.
+Other HTTP failures (including rate limits) are not immediately retried.
+These diagnostics and renewal behavior do not change delivery or consumption
+accounting.
 
 ## Manual installation
 

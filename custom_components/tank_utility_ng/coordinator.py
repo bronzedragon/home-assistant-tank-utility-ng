@@ -34,7 +34,7 @@ class TankUtilityCoordinator(DataUpdateCoordinator[dict[str, Any]]):
         self.store = Store(hass, STORE_VERSION, STORE_KEY)
         self.state: dict[str, Any] = {"last_gallons": {}, "total_used": {}, "_loaded": False}
         super().__init__(
-            hass=hass, logger=_LOGGER, name=DOMAIN,
+            hass=hass, logger=_LOGGER, name=DOMAIN, config_entry=entry,
             update_interval=timedelta(hours=int(entry.options.get(CONF_UPDATE_INTERVAL_HOURS, DEFAULT_UPDATE_INTERVAL_HOURS))),
         )
 
