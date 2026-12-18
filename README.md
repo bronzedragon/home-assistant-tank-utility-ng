@@ -71,6 +71,17 @@ pre-upgrade interval or fabricating a past delivery. Historical deliveries are
 not backfilled. Duplicate and out-of-order readings cannot create additional
 deliveries. The bundled card uses the existing delivery entity configuration.
 
+## API diagnostics
+
+Last Successful Poll records when Home Assistant finished a successful device
+refresh. Last Reading continues to report when the tank monitor measured the
+level. Last Successful Authentication records a successful session renewal
+during the current integration runtime as observed on a successful poll, and
+may initially be unknown when an existing session is reused. Both timestamps
+remain visible if a later poll fails. Diagnostic timestamps do not modify consumption
+totals. The integration’s application-level authentication and API debug messages
+exclude response bodies, session credentials and sensitive request URLs.
+
 ## Manual installation
 
 Manual installation remains possible for development and recovery:

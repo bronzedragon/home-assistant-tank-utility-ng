@@ -24,15 +24,15 @@ class TankUtilityNGConfigFlow(config_entries.ConfigFlow, domain=DOMAIN):
             try:
                 from .api import TankUtilityClient
                 client = TankUtilityClient(self.hass, user_input)
-                token = await client.async_authenticate()
-                _LOGGER.debug("Authenticated successfully (token length=%s).", len(token) if token else None)
+                await client.async_authenticate()
+                _LOGGER.debug("Tank Utility authentication succeeded")
                 user_input[CONF_DEVICES] = await client.async_list_devices()
-                _LOGGER.debug("Discovered devices: %s", user_input[CONF_DEVICES])
-            except ConfigEntryAuthFailed as err:
-                _LOGGER.warning("Auth failed: %s", err)
+                _LOGGER.debug("Discovered %s configured devices", len(user_input[CONF_DEVICES]))
+            except ConfigEntryAuthFailed:
+                _LOGGER.warning("Tank Utility authentication failed")
                 errors["base"] = "invalid_auth"
-            except Exception as err:
-                _LOGGER.exception("Connection/setup failed: %s", err)
+            except Exception:
+                _LOGGER.warning("Tank Utility connection or setup failed")
                 errors["base"] = "cannot_connect"
             else:
                 await self.async_set_unique_id(f"tank_utility_ng_{user_input[CONF_EMAIL]}")

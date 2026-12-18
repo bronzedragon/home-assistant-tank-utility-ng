@@ -1,0 +1,112 @@
+"""Offline tests using a simulated client; no Tank Utility requests are made."""
+import importlib.util
+from pathlib import Path
+import sys
+import types
+import unittest
+from unittest.mock import patch
+
+
+class AuthFailed(Exception):
+    pass
+
+
+class Response:
+    def __init__(self, status, body):
+        self.status = status
+        self.body = body
+
+    async def __aenter__(self):
+        return self
+
+    async def __aexit__(self, *args):
+        return False
+
+    async def text(self):
+        return self.body
+
+
+class Session:
+    def __init__(self, response):
+        self.response = response
+
+    def get(self, *args, **kwargs):
+        return self.response
+
+
+def load_api():
+    """Load the client while replacing network and HA modules with test doubles."""
+    root = Path(__file__).resolve().parents[1] / "custom_components/tank_utility_ng"
+    package = types.ModuleType("test_tank_ng")
+    package.__path__ = [str(root)]
+    ha = types.ModuleType("homeassistant")
+    helpers = types.ModuleType("homeassistant.helpers")
+    http = types.ModuleType("homeassistant.helpers.aiohttp_client")
+    http.async_get_clientsession = lambda hass: hass
+    exceptions = types.ModuleType("homeassistant.exceptions")
+    exceptions.ConfigEntryAuthFailed = AuthFailed
+    aiohttp = types.ModuleType("aiohttp")
+    aiohttp.BasicAuth = lambda *args: object()
+    with patch.dict(sys.modules, {
+        "test_tank_ng": package,
+        "homeassistant": ha,
+        "homeassistant.helpers": helpers,
+        "homeassistant.helpers.aiohttp_client": http,
+        "homeassistant.exceptions": exceptions,
+        "aiohttp": aiohttp,
+    }):
+        spec = importlib.util.spec_from_file_location("test_tank_ng.api", root / "api.py")
+        module = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(module)
+    return module
+
+
+class ApiDiagnosticsTests(unittest.IsolatedAsyncioTestCase):
+    def setUp(self):
+        self.api = load_api()
+        self.session = Session(Response(200, '{"token":"TEST_SECRET_SENTINEL"}'))
+        self.client = self.api.TankUtilityClient(
+            self.session, {"email": "example.invalid", "password": "TEST_PASSWORD"}
+        )
+
+    async def test_authentication_timestamp_and_safe_logs(self):
+        with self.assertLogs(self.api._LOGGER, level="DEBUG") as captured:
+            await self.client.async_authenticate()
+        self.assertIsNotNone(self.client.last_successful_authentication)
+        self.assertNotIn("TEST_SECRET_SENTINEL", "\n".join(captured.output))
+        self.assertNotIn("TEST_PASSWORD", "\n".join(captured.output))
+
+    async def test_device_response_body_not_logged(self):
+        self.client._token = "TEST_SESSION"
+        self.session.response = Response(200, '{"devices":["TEST_DEVICE"]}')
+        with self.assertLogs(self.api._LOGGER, level="DEBUG") as captured:
+            self.assertEqual(await self.client.async_list_devices(), ["TEST_DEVICE"])
+        logged = "\n".join(captured.output)
+        self.assertNotIn("TEST_SESSION", logged)
+        self.assertNotIn("TEST_DEVICE", logged)
+
+    async def test_invalid_authentication_response(self):
+        self.session.response = Response(200, '{"message":"error"}')
+        with self.assertRaisesRegex(RuntimeError, "Invalid Tank Utility authentication response"):
+            await self.client.async_authenticate()
+        self.assertIsNone(self.client.last_successful_authentication)
+        self.assertIsNone(self.client._token)
+
+    async def test_http_failure_is_status_only(self):
+        self.client._token = "TEST_SESSION"
+        self.session.response = Response(429, "TEST_PRIVATE_BODY")
+        with self.assertRaisesRegex(RuntimeError, "rate limit") as caught:
+            await self.client.async_list_devices()
+        self.assertNotIn("TEST_PRIVATE_BODY", str(caught.exception))
+        self.assertNotIn("TEST_SESSION", str(caught.exception))
+
+    async def test_authentication_failure_clears_cached_session(self):
+        self.client._token = "TEST_SESSION"
+        self.session.response = Response(401, "TEST_PRIVATE_BODY")
+        with self.assertRaises(AuthFailed):
+            await self.client.async_list_devices()
+        self.assertIsNone(self.client._token)
+
+
+if __name__ == "__main__":
+    unittest.main()

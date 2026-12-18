@@ -7,6 +7,7 @@ from typing import Any
 
 from homeassistant.config_entries import ConfigEntry
 from homeassistant.core import HomeAssistant
+from homeassistant.exceptions import ConfigEntryAuthFailed
 from homeassistant.helpers.storage import Store
 from homeassistant.helpers.update_coordinator import DataUpdateCoordinator, UpdateFailed
 
@@ -79,8 +80,10 @@ class TankUtilityCoordinator(DataUpdateCoordinator[dict[str, Any]]):
         try:
             if not self.devices:
                 self.devices = await self.client.async_list_devices()
-        except Exception as err:
-            raise UpdateFailed(f"Unable to list devices: {err}") from err
+        except ConfigEntryAuthFailed:
+            raise
+        except Exception:
+            raise UpdateFailed("Unable to list Tank Utility devices") from None
 
         result = {}
         # Commit accounting only after every device update succeeds.
@@ -89,8 +92,10 @@ class TankUtilityCoordinator(DataUpdateCoordinator[dict[str, Any]]):
         for dev_id in self.devices:
             try:
                 js = await self.client.async_get_device(dev_id)
-            except Exception as err:
-                raise UpdateFailed(f"Unable to fetch device {dev_id}: {err}") from err
+            except ConfigEntryAuthFailed:
+                raise
+            except Exception:
+                raise UpdateFailed("Unable to retrieve Tank Utility device data") from None
             device = js.get("device", js)
             last = device.get("lastReading", {})
             consumption_type = device.get("consumption_type") or {}
@@ -145,4 +150,11 @@ class TankUtilityCoordinator(DataUpdateCoordinator[dict[str, Any]]):
             }
         await self.store.async_save({key: value for key, value in staged.items() if key != "_loaded"})
         self.state = staged
+        poll_completed = datetime.now(timezone.utc).isoformat()
+        authenticated_at = getattr(self.client, "last_successful_authentication", None)
+        for data in result.values():
+            data["last_successful_poll"] = poll_completed
+            data["last_successful_authentication"] = (
+                authenticated_at.isoformat() if authenticated_at is not None else None
+            )
         return result

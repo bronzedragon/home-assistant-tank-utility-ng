@@ -29,6 +29,8 @@ SENSORS = [
     Desc("estimated_fill_date", "Estimated Refill Date", None, SensorDeviceClass.TIMESTAMP, None, None, "mdi:calendar-clock"),
 ]
 DIAG_SENSORS = [
+    Desc("last_successful_poll", "Last Successful Poll", None, SensorDeviceClass.TIMESTAMP, None, EntityCategory.DIAGNOSTIC, "mdi:cloud-check-outline"),
+    Desc("last_successful_authentication", "Last Successful Authentication", None, SensorDeviceClass.TIMESTAMP, None, EntityCategory.DIAGNOSTIC, "mdi:shield-check-outline"),
     Desc("last_updated", "Last Reading", None, SensorDeviceClass.TIMESTAMP, None, EntityCategory.DIAGNOSTIC, "mdi:clock-outline"),
     Desc("capacity_gal", "Tank Capacity", UnitOfVolume.GALLONS, None, SensorStateClass.MEASUREMENT, EntityCategory.DIAGNOSTIC, "mdi:propane-tank"),
     Desc("orientation", "Tank Orientation", None, None, None, EntityCategory.DIAGNOSTIC, "mdi:rotate-orbit"),
@@ -75,6 +77,13 @@ class TankUtilitySensor(_Base):
         self._attr_state_class = desc.state_class
         self._attr_entity_category = desc.entity_category
         self._attr_icon = desc.icon
+    @property
+    def available(self):
+        if self.desc.key in ("last_successful_poll", "last_successful_authentication"):
+            # Preserve the last successful timestamps when a later poll fails.
+            return self.dev_id in (self.coordinator.data or {})
+        return super().available
+
     @property
     def native_value(self):
         value = self.coordinator.data[self.dev_id].get(self.desc.key)
