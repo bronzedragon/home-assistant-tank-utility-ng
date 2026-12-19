@@ -2,7 +2,7 @@
 
 A modern Home Assistant custom integration for Tank Utility propane tank monitors.
 
-> **Development release candidate:** 0.6.4-rc.2 is under validation; 0.6.4-rc.1 was published for testing.
+> **Development release candidate:** 0.6.4-rc.3 is under validation; RC1 and RC2 were published for testing.
 > The published stable release remains v0.6.3. See
 > [release validation](docs/release-validation.md) before upgrading a live installation.
 
@@ -34,10 +34,14 @@ A modern Home Assistant custom integration for Tank Utility propane tank monitor
 5. Restart Home Assistant.
 6. Add or manage the integration under **Settings → Devices & services**.
 
-The integration serves and registers both bundled Lovelace cards automatically when Lovelace resources are storage-managed. If your Lovelace resources are YAML-managed, add these JavaScript modules manually:
+The integration serves and registers both bundled Lovelace cards automatically when Lovelace resources are storage-managed. On upgrade it updates the existing integration-owned resource URLs to the installed manifest version, and removes duplicates of those exact local bundled paths only. Legacy standalone copies under `/local/` or `/hacsfiles/` with matching filenames are warned about but never automatically removed. Other resources are untouched. Reload the browser after upgrading; an already-defined custom element cannot be replaced in the current page.
 
-- `/tank_utility_ng/frontend/tank-utility-ng-gauge.js`
-- `/tank_utility_ng/frontend/tank-utility-ng-analytics.js`
+For YAML-managed resources, manage these modules yourself and update the version parameter when upgrading:
+
+- `/tank_utility_ng/frontend/tank-utility-ng-gauge.js?v=0.6.4-rc.3`
+- `/tank_utility_ng/frontend/tank-utility-ng-analytics.js?v=0.6.4-rc.3`
+
+Replace the version parameter with the actual installed version.
 
 ### Migrating an existing manual installation
 
@@ -75,6 +79,8 @@ The card automatically selects the nearest included tank artwork for the reporte
 
 Fill color defaults to red through 25%, amber through 50%, and green above 50%. A detected delivery is highlighted for up to 24 hours when a delivery timestamp is available, with backward-compatible behavior for the current delivery binary sensor. Missing or unavailable readings display an unknown level rather than a false 0%.
 
+Gauge readings are displayed above the original tank artwork in theme-aware text to avoid overlap with the valve or manifold. Optional `title` sets the heading. Set `level_decimals` (default 1) or `volume_decimals` (default 2) to an integer from 0 through 3 for maximum decimal precision. `show_volume_unit: false` hides the unit; otherwise the entity's unit is used, with gallons as the fallback.
+
 Optional gauge entities and actions:
 
 ```yaml
@@ -89,6 +95,8 @@ average_consumption: sensor.house_tank_average_consumption
 gas_consumption: sensor.house_tank_gas_consumption
 energy_consumption: sensor.house_tank_energy_consumption
 energy_remaining: sensor.house_tank_energy_remaining
+tank_temperature: sensor.house_tank_tank_temperature
+estimated_refill_date: sensor.house_tank_estimated_refill_date
 ```
 
 The gauge opens native more-info on a tank tap or keyboard activation; History
@@ -344,7 +352,7 @@ For normal use, HACS is the recommended installation and update method.
 ## Versioning
 
 GitHub releases use tags matching the integration version in `manifest.json`.
-Release candidates have prerelease tags such as `v0.6.4-rc.2` and are explicitly
+Release candidates have prerelease tags such as `v0.6.4-rc.3` and are explicitly
 marked non-production ready when published. Enable prereleases for Tank
 Utility NG in HACS to test them; the stable release remains v0.6.3 until live
 acceptance is complete. The original consolidation branch name is retained

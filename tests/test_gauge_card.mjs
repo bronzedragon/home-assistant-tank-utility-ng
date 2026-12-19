@@ -53,13 +53,13 @@ test("gauge preserves actual zero and refuses to substitute zero for missing rea
   assert.doesNotMatch(card._root.innerHTML,/<g clip-path/);
 });
 
-test("gauge shows stale state, History and Energy, and escapes data labels",()=>{
+test("gauge shows stale state, History and Energy, and rejects invalid volume",()=>{
   const card=make();
   card.hass=states("65","<test & value>",{"binary_sensor.stale":{state:"on"}});
   assert.match(card._root.innerHTML,/Stale tank reading/);
   assert.match(card._root.innerHTML,/history-action/);
   assert.match(card._root.innerHTML,/energy-action/);
-  assert.match(card._root.innerHTML,/&lt;test &amp; value&gt;/);
+  assert.match(card._root.innerHTML,/class="label gallons">—/);
   assert.doesNotMatch(card._root.innerHTML,/<test & value>/);
 });
 
@@ -94,4 +94,39 @@ test("more-info and navigation use configured local entities and safe URL protoc
   const n=opened.length;
   card._handleAction({action:"url",url_path:"file:///tmp/test"},"sensor.level");
   assert.equal(opened.length,n);
+});
+
+test("readings are separate from the tank artwork and format units and precision",()=>{
+  const card=make();
+  card.setConfig({...config,title:"House <Tank>",level_decimals:1,volume_decimals:2});
+  card.hass=states("61.168","195.738");
+  const html=card._root.innerHTML;
+  assert.match(html,/House &lt;Tank&gt;/);
+  assert.match(html,/class="label level">61[.,]2%/);
+  assert.match(html,/class="label gallons">195[.,]74 gal/);
+  assert.ok(html.indexOf('class="label gallons"') < html.indexOf('<svg'));
+  card.hass=states("61.168","195.738",{"sensor.gallons":{state:"195.738"}});
+  assert.match(card._root.innerHTML,/195[.,]74 gal/);
+  card.setConfig({...config,level_decimals:0,volume_decimals:0,show_volume_unit:false});
+  assert.match(card._root.innerHTML,/class="label level">61%/);
+  assert.match(card._root.innerHTML,/class="label gallons">196<\/div>/);
+});
+
+test("optional temperature and refill date appear in the summary",()=>{
+  const card=make();
+  card.setConfig({...config,tank_temperature:"sensor.temp",estimated_refill_date:"sensor.refill"});
+  card.hass={...states("61","195",{
+    "sensor.temp":{state:"30.8",attributes:{unit_of_measurement:"°F"}},
+    "sensor.refill":{state:"2027-03-08T12:00:00Z"},
+  }),locale:{language:"en-US"},config:{time_zone:"America/New_York"}};
+  assert.match(card._root.innerHTML,/Tank temperature/);
+  assert.match(card._root.innerHTML,/30\.8 °F/);
+  assert.match(card._root.innerHTML,/Mar 8, 2027/);
+});
+
+test("loading the bundled gauge module twice preserves the first registration",async()=>{
+  const original=Gauge;
+  await import("data:text/javascript;base64,"+Buffer.from(source+"\n// second resource URL").toString("base64"));
+  assert.equal(Gauge,original);
+  assert.equal(window.customCards.filter(c=>c.type==="tank-utility-ng-gauge").length,1);
 });

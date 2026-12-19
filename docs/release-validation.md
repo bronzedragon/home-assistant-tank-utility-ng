@@ -63,8 +63,15 @@ and confirm the candidate version in the integration details.
 - [ ] Allow new delivery and rolling statistics to accumulate naturally.
   Do not intentionally request a cloud rate limit, invalidate credentials,
   fabricate delivery readings, or change production tank entity states.
-- [ ] Both bundled modules appear under dashboard resources for a storage-managed
-  dashboard or are manually configured as modules for a YAML-managed dashboard.
+- [ ] Both bundled modules appear exactly once under dashboard resources with
+  the installed version query parameter; verify existing resource IDs are
+  retained when possible and unrelated cards are untouched. YAML-managed
+  resources require manual version updates. Review warnings about obsolete
+  standalone copies and remove those manually if appropriate.
+- [ ] Reload the browser after upgrade; verify no new duplicate custom-element
+  registration error. Check that readings sit above the original tank art,
+  are readable in light and dark themes, include volume units, and optional
+  temperature/refill summary fields display correctly.
 - [ ] Gauge: correct tank artwork, fill, unavailable reading handling, optional
   freshness status, History and Energy actions, and keyboard navigation.
 - [ ] Analytics: 7/30/90/365-day ranges, daily statistic selection, genuine

@@ -32,11 +32,13 @@ class TankUtilityNGGauge extends HTMLElement {
       const style = document.createElement("style");
       style.textContent = `
         ha-card { overflow: hidden; }
-        .wrap { position: relative; width: 100%; aspect-ratio: 1 / 1; cursor: pointer; }
-        .tank { width: 100%; height: 100%; display: block; }
-        .label { position: absolute; left: 50%; transform: translateX(-50%); color: white; text-shadow: 0 0 5px rgba(0,0,0,.85); font-family: var(--ha-card-header-font-family, system-ui, sans-serif); text-align: center; pointer-events: none; user-select: none; }
-        .level { top: 15%; font-size: 28px; font-weight: 800; line-height: 1; }
-        .gallons { top: 23%; font-size: 15px; font-weight: 600; }
+        .wrap { width: 100%; cursor: pointer; text-align: center; padding: 14px 12px 0; box-sizing: border-box; color: var(--primary-text-color); }
+        .tank { width: 100%; max-width: 340px; height: auto; display: block; margin: -4px auto 0; }
+        .heading { font-size: 16px; font-weight: 500; margin: 0 0 6px; overflow-wrap: anywhere; }
+        .label { font-family: var(--ha-card-header-font-family, system-ui, sans-serif); font-variant-numeric: tabular-nums; overflow-wrap: anywhere; }
+        .level { font-size: 30px; font-weight: 700; line-height: 1.2; }
+        .gallons { color: var(--secondary-text-color); font-size: 16px; font-weight: 500; }
+        .wrap:not([role="button"]) { cursor: default; }
         .summary { display: grid; grid-template-columns: repeat(auto-fit, minmax(110px, 1fr)); gap: 1px; border-top: 1px solid var(--divider-color); background: var(--divider-color); }
         .metric { min-width: 0; padding: 10px 12px; background: var(--ha-card-background, var(--card-background-color)); }
         .metric-label { color: var(--secondary-text-color); font-size: 11px; line-height: 1.2; }
@@ -123,6 +125,42 @@ class TankUtilityNGGauge extends HTMLElement {
     return `${entity.state}${unit ? ` ${unit}` : ""}`;
   }
 
+  _formatNumber(value, key, fallback) {
+    const configured = this._config[key];
+    const digits = Number.isInteger(configured) && configured >= 0 && configured <= 3
+      ? configured : fallback;
+    return new Intl.NumberFormat(this._hass?.locale?.language || undefined, {
+      maximumFractionDigits: digits,
+    }).format(value);
+  }
+
+  _volumeLabel() {
+    const entity = this._state(this._config.gallons_remaining);
+    const amount = this._num(this._config.gallons_remaining);
+    // Missing or non-numeric readings are unknown; do not display a false zero.
+    if (amount === null || amount < 0) return "—";
+    const unit = this._config.show_volume_unit === false ? "" :
+      " " + (entity?.attributes?.unit_of_measurement || "gal");
+    return this._formatNumber(amount, "volume_decimals", 2) + unit;
+  }
+
+  _refillLabel(entityId) {
+    const raw = this._state(entityId)?.state;
+    if (!raw || raw === "unknown" || raw === "unavailable") return null;
+    const date = new Date(raw);
+    if (!Number.isFinite(date.getTime())) return null;
+    try {
+      return new Intl.DateTimeFormat(this._hass?.locale?.language || undefined, {
+        year: "numeric", month: "short", day: "numeric",
+        timeZone: this._hass?.config?.time_zone,
+      }).format(date);
+    } catch {
+      return new Intl.DateTimeFormat(undefined, {
+        year: "numeric", month: "short", day: "numeric",
+      }).format(date);
+    }
+  }
+
   _summaryMetrics() {
     const definitions = [
       ["average_consumption", "Average use"],
@@ -130,10 +168,13 @@ class TankUtilityNGGauge extends HTMLElement {
       ["energy_consumption", "Energy equivalent"],
       ["energy_remaining", "Energy remaining"],
       ["cost", "Cost"],
+      ["tank_temperature", "Tank temperature"],
+      ["estimated_refill_date", "Estimated refill"],
     ];
     return definitions
       .filter(([key]) => this._config[key] && this._state(this._config[key]))
-      .map(([key, label]) => ({ label, value: this._formatState(this._config[key]) }));
+      .map(([key, label]) => ({ label, value: key === "estimated_refill_date"
+        ? this._refillLabel(this._config[key]) : this._formatState(this._config[key]) }));
   }
 
   _showMoreInfo(entityId) {
@@ -195,7 +236,9 @@ class TankUtilityNGGauge extends HTMLElement {
     const fillY = hasLevel ? regionBottom - ((percent / 100) * (regionBottom - regionTop)) : regionBottom;
     const clipRects = tank.regions.map((r) => `<rect x="${r.x}" y="${r.y}" width="${r.w}" height="${r.h}" rx="${r.rx}" ry="${r.ry}"/>`).join("");
     const delivery = this._deliveryFlashActive() ? `<g><rect x="1.5" y="1.5" width="61" height="61" rx="4" fill="none" stroke="#00e676" stroke-width="1.5" opacity="0"><animate attributeName="opacity" values="0;0.95;0" dur="1.2s" repeatCount="indefinite"/></rect><text x="32" y="6.5" text-anchor="middle" font-size="3.4" font-family="sans-serif" font-weight="700" fill="#00e676" opacity="0">DELIVERY<animate attributeName="opacity" values="0;1;0" dur="1.2s" repeatCount="indefinite"/></text></g>` : "";
-    const gallons = this._formatState(this._config.gallons_remaining) ?? "—";
+    const gallons = this._volumeLabel();
+    const heading = typeof this._config.title === "string" && this._config.title
+      ? `<div class="heading">${this._escape(this._config.title)}</div>` : "";
     const stale = this._state(this._config.reading_stale)?.state === "on";
     const offline = this._state(this._config.api_connected)?.state === "off";
     const status = !hasLevel ? "Tank reading unavailable" : stale ? "Stale tank reading" :
@@ -209,7 +252,7 @@ class TankUtilityNGGauge extends HTMLElement {
     const showEnergy = this._config.show_energy_link !== false && Boolean(this._config.gas_consumption || this._config.energy_consumption);
     const actions = `<div class="actions"><button class="action history-action" type="button">History</button>${showEnergy ? `<button class="action energy-action" type="button">Energy</button>` : ""}</div>`;
 
-    this._root.innerHTML = `<ha-card><div class="wrap" ${interactive ? 'role="button" tabindex="0" aria-label="Tank details"' : ""}><svg class="tank" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64" preserveAspectRatio="xMidYMid meet"><defs><clipPath id="tank-fill">${clipRects}</clipPath></defs>${fill}<image href="${imageUrl}" x="0" y="0" width="64" height="64" preserveAspectRatio="xMidYMid meet"/>${delivery}</svg><div class="label level">${hasLevel ? percent.toFixed(0) + "%" : "—"}</div><div class="label gallons">${this._escape(gallons)}</div></div>${statusHtml}${summary}${actions}</ha-card>`;
+    this._root.innerHTML = `<ha-card><div class="wrap" ${interactive ? 'role="button" tabindex="0" aria-label="Tank details"' : ""}>${heading}<div class="label level">${hasLevel ? this._formatNumber(percent, "level_decimals", 1) + "%" : "—"}</div><div class="label gallons">${this._escape(gallons)}</div><svg class="tank" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64" preserveAspectRatio="xMidYMid meet"><defs><clipPath id="tank-fill">${clipRects}</clipPath></defs>${fill}<image href="${imageUrl}" x="0" y="0" width="64" height="64" preserveAspectRatio="xMidYMid meet"/>${delivery}</svg></div>${statusHtml}${summary}${actions}</ha-card>`;
 
     const wrap = this._root.querySelector(".wrap");
     if (interactive && wrap) {

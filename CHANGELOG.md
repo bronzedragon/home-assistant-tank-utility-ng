@@ -1,5 +1,19 @@
 # Changelog
 
+## 0.6.4-rc.3 — frontend upgrade and gauge readability
+
+- Version both bundled resource URLs with the installed manifest version.
+- Update existing storage-managed resource IDs in place; remove duplicates
+  only for the exact integration-owned local module paths.
+- Warn about obsolete standalone copies; retain unrelated and YAML-managed
+  resources without modification. Reload the browser after an upgrade.
+- Move tank readings into a theme-aware header above the original artwork;
+  use compact artwork sizing, configurable decimal precision, and volume units.
+- Add optional title, tank temperature and estimated refill date.
+- No changes to consumption accounting, entity IDs or statistics metadata.
+- Native Gas tab automatic placement remains a separate experimental milestone.
+
+
 ## 0.6.4-rc.2 — analytics temperature refinement
 
 - Automatically select the unique Tank Utility temperature sensor matching
