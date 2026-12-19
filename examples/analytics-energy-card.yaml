@@ -1,0 +1,12 @@
+# Native Energy date-selector mode; use your actual entity IDs.
+# Set show_date_selector: false if an existing selector with the same
+# collection_key is already on this dashboard.
+type: custom:tank-utility-ng-analytics
+title: House tank analytics
+tank_level: sensor.house_tank_tank_level
+consumption: sensor.house_tank_propane_consumption
+deliveries: sensor.house_tank_propane_delivered_gal_total
+outdoor_temperature: sensor.replace_with_outdoor_temperature
+energy_date_selection: true
+show_date_selector: true
+collection_key: energy_propane

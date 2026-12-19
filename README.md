@@ -18,6 +18,7 @@ A modern Home Assistant custom integration for Tank Utility propane tank monitor
 - Entity-ID migration guidance
 - Local Home Assistant brand icon support
 - HACS-managed installation and updates
+- **Included `tank-utility-ng-analytics` card** with aligned daily history, selectable ranges, delivery markers, optional temperature comparison and native Energy date-selector mode
 - **Included `tank-utility-ng-gauge` Lovelace card** with capacity/orientation-aware tank artwork, static fill level, gauge colors, and delivery highlighting
 
 ## HACS installation
@@ -29,7 +30,10 @@ A modern Home Assistant custom integration for Tank Utility propane tank monitor
 5. Restart Home Assistant.
 6. Add or manage the integration under **Settings → Devices & services**.
 
-The integration serves and registers its bundled Lovelace card automatically when Lovelace resources are storage-managed. If your Lovelace resources are YAML-managed, add `/tank_utility_ng/frontend/tank-utility-ng-gauge.js` as a JavaScript module manually.
+The integration serves and registers both bundled Lovelace cards automatically when Lovelace resources are storage-managed. If your Lovelace resources are YAML-managed, add these JavaScript modules manually:
+
+- `/tank_utility_ng/frontend/tank-utility-ng-gauge.js`
+- `/tank_utility_ng/frontend/tank-utility-ng-analytics.js`
 
 ### Migrating an existing manual installation
 
@@ -146,6 +150,64 @@ recording coverage.
 The graphs intentionally use separate native charts for percentage,
 consumption, deliveries and temperature so each series has a readable
 scale. No additional custom card dependency is required.
+
+### Bundled analytics card
+
+The [combined analytics example](examples/analytics-card.yaml) uses
+`custom:tank-utility-ng-analytics` to show aligned daily series and
+delivery-day markers from Home Assistant Recorder. It supports 7-, 30-,
+90-, and 365-day windows (inclusive of today). Click/tap a chart day or
+use the date and previous/next controls to read the actual recorded
+statistics. Daily consumption and delivery bars use cumulative-statistic
+changes, rather than treating unknown values as zero or displaying
+lifetime totals as daily usage. The temperature series uses daily
+minimum values; only configure an existing outdoor temperature sensor
+that has long-term statistics. Day grouping follows Home Assistant's
+configured time zone, not the browser's local time zone.
+
+```yaml
+type: custom:tank-utility-ng-analytics
+title: House tank analytics
+tank_level: sensor.house_tank_tank_level
+consumption: sensor.house_tank_propane_consumption
+deliveries: sensor.house_tank_propane_delivered_gal_total
+outdoor_temperature: sensor.replace_with_outdoor_temperature
+days: 30
+```
+
+Only `tank_level` (percent measurement) and `consumption` (cumulative
+US gallons) are required. Both optional entities can be omitted. Replace
+the sample IDs with the actual IDs in your installation. Select a gallons
+consumption sensor, not the cumulative gas or energy equivalent.
+
+When both delivery and outdoor temperature sensors are configured, the
+card reports descriptive Pearson correlation between daily minimum
+temperature and recorded gallons consumed. It requires at least seven
+matched, completed days with a known zero delivery change, excludes
+today and missing data, and suppresses the result when either series has
+no variability. This association uses recorded poll-day values and is not
+a weather forecast, a causal estimate, or a correction of energy totals.
+
+The combined chart uses the authenticated Home Assistant Recorder
+WebSocket API for only the configured statistic IDs; it does not connect
+to Tank Utility or any additional cloud service. Requests are refreshed
+at most every five minutes in normal operation, with local range changes
+and manual refresh on demand. Obsolete responses are discarded. The
+frontend has no third-party chart-library dependency.
+
+#### Energy date selection
+
+For a dashboard view with Home Assistant's Energy date selection, use
+[analytics-energy-card.yaml](examples/analytics-energy-card.yaml) and
+set `energy_date_selection: true`. In this mode, the card deliberately
+delegates to native statistics-graph cards and the native Energy date
+selector, rather than relying on private frontend collection internals.
+The native graphs share the selector's date range. Set
+`show_date_selector: false` to use an existing selector on the same
+dashboard; if using a custom collection key, match it on the selector
+and card (for example `energy_propane`). The combined canvas, standalone
+range controls, and descriptive correlation are only available in the
+default combined mode.
 
 ## API diagnostics
 
