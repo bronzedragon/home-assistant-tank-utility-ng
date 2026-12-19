@@ -1,0 +1,58 @@
+# Changelog
+
+## 0.6.4-rc.1 — staged candidate
+
+Not a published release. This consolidation includes the delivery, reliability,
+historical analytics and bundled analytics-card work from PRs #3–#6, and the
+compatible gauge UX and rebound-accounting portions of PR #2. The existing
+statistics metadata and conversion factors are intentionally unchanged.
+
+### Added
+
+- Persistent detected-delivery timestamp, estimated quantity and cumulative
+  delivered gallons, with a locally expiring delivery indicator.
+- Reading age, stale-reading threshold, last successful poll/authentication,
+  API connectivity, cooldown and next-eligible-retry diagnostics.
+- Conservative server-requested and adaptive retry delays, bounded session
+  renewal and Home Assistant reauthentication.
+- Native historical graph examples, rolling observed consumption rates with
+  explicit observation coverage, and optional outdoor-temperature comparison.
+- Bundled Recorder analytics card with 7/30/90/365-day ranges, delivery markers,
+  matched-day temperature correlation and separate native Energy-selector mode.
+- Gauge History/Energy actions, keyboard activation and optional summary and
+  stale-reading indicators.
+
+### Fixed
+
+- Prevent duplicate accounting on repeated/out-of-order readings and small
+  upward level rebounds, without changing existing cumulative values.
+- Expire a known delivery during an API outage; keep the last known delivery
+  timestamp and quantity visible.
+- Retain a cooldown across entry setup retries/reloads; do not issue redundant
+  platform-startup refreshes.
+- Use Home Assistant's native option-flow reload to avoid double reloads on
+  reauthentication.
+- Show unknown readings as unknown in the gauge instead of an apparent empty tank.
+- Preserve the existing gauge resource and register the analytics resource
+  without duplicating Lovelace resources.
+
+### Compatibility and migration
+
+- Minimum HACS Home Assistant version remains 2026.1.0.
+- Existing unique IDs, stored cumulative consumption totals, measurement units,
+  device classes, state classes and conversion factors are retained.
+- The first valid post-upgrade reading from an old untimestamped state establishes
+  a baseline, not a new consumption or delivery event. Previously recorded
+  delivery history is not invented or backfilled.
+- A Home Assistant restart resets the runtime-local API cooldown.
+- Rolling rates need at least 80% coverage and exclude detected-delivery and
+  long-gap intervals. Native daily charts use the Recorder observation day,
+  not a guaranteed physical fuel-use day.
+- Existing statistics-class migration proposals from PR #2 are deferred because
+  changing those classes can affect existing long-term statistics.
+
+### Validation gates
+
+Offline regression, frontend logic, asset integrity and syntax checks precede
+publication. HACS/Hassfest, real Home Assistant Recorder, and live Safari
+verification are required before the stable release.

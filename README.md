@@ -2,6 +2,10 @@
 
 A modern Home Assistant custom integration for Tank Utility propane tank monitors.
 
+> **Development release candidate:** 0.6.4-rc.1 is staged for validation.
+> The published stable release remains v0.6.3. See
+> [release validation](docs/release-validation.md) before upgrading a live installation.
+
 ## Features
 
 - UI configuration and options flows
@@ -39,6 +43,18 @@ The integration serves and registers both bundled Lovelace cards automatically w
 
 If Tank Utility NG is already installed manually, do **not** delete its Home Assistant config entry. Back up `/config/custom_components/tank_utility_ng`, then let HACS download the integration over the same component directory and restart Home Assistant. The existing config entry and entities are retained because HACS is changing the code deployment method, not the Home Assistant configuration entry.
 
+## Energy Dashboard
+
+All three cumulative consumption views represent the same estimated propane usage:
+
+- **Propane Consumption** — US gallons, total increasing; useful for the analytics card.
+- **Gas Consumption** — ft³, gas device class, total increasing; recommended for the native Energy Dashboard gas source.
+- **Energy Consumption** — kWh propane-energy equivalent, total increasing; useful for comparisons, but do not add it as a separate electrical consumption source if Gas Consumption already represents that propane use.
+
+Energy Remaining is a fuel inventory estimate, not a cumulative consumption meter.
+This candidate retains the existing sensor unique IDs, device classes, state classes,
+units, and conversion factors to avoid disturbing Recorder statistics.
+
 ## Included Lovelace card
 
 ```yaml
@@ -57,7 +73,31 @@ orientation: sensor.house_tank_tank_capacity_orientation
 
 The card automatically selects the nearest included tank artwork for the reported capacity. Included horizontal artwork covers 250, 320, 500, 1000, 1500, 2000, and 4000 gallon tanks. Included vertical/manifold artwork covers 50, 120, 240 (2×120), 360 (3×120), and 480 (4×120) gallon configurations.
 
-Fill color defaults to red through 25%, amber through 50%, and green above 50%. A detected delivery is highlighted for up to 24 hours when a delivery timestamp is available, with backward-compatible behavior for the current delivery binary sensor.
+Fill color defaults to red through 25%, amber through 50%, and green above 50%. A detected delivery is highlighted for up to 24 hours when a delivery timestamp is available, with backward-compatible behavior for the current delivery binary sensor. Missing or unavailable readings display an unknown level rather than a false 0%.
+
+Optional gauge entities and actions:
+
+```yaml
+type: custom:tank-utility-ng-gauge
+tank_level: sensor.house_tank_tank_level
+gallons_remaining: sensor.house_tank_gallons_remaining
+tank_capacity: sensor.house_tank_tank_capacity
+delivery: binary_sensor.house_tank_delivery_detected
+reading_stale: binary_sensor.house_tank_reading_stale
+api_connected: binary_sensor.house_tank_api_connected
+average_consumption: sensor.house_tank_average_consumption
+gas_consumption: sensor.house_tank_gas_consumption
+energy_consumption: sensor.house_tank_energy_consumption
+energy_remaining: sensor.house_tank_energy_remaining
+```
+
+The gauge opens native more-info on a tank tap or keyboard activation; History
+uses the configured history entity, gas total, energy total, or tank level.
+The optional Energy button navigates to the native Energy dashboard. Use
+`show_energy_link: false` to hide it, `energy_dashboard_path` for a local dashboard
+path, and `tap_action` with action `more-info`, `navigate`, `url`, or `none`.
+The `url` action accepts HTTP(S) URLs only. Optional summary entities remain
+user-configurable. Replace sample entity IDs with your actual ones.
 
 ## Delivery tracking
 
@@ -76,6 +116,15 @@ reading establishes a timestamped baseline without counting an unknown
 pre-upgrade interval or fabricating a past delivery. Historical deliveries are
 not backfilled. Duplicate and out-of-order readings cannot create additional
 deliveries. The bundled card uses the existing delivery entity configuration.
+
+A separate accepted consumption baseline prevents small upward level fluctuations
+from being charged again when the level falls back. Delivery detection still uses
+adjacent raw readings and resets the accepted baseline only on a qualifying
+refill or a capacity change. No cumulative totals are reset or retroactively
+corrected. Small real fills below the configured detection threshold can be
+treated as fluctuation; the rate remains an estimate. Last Delivery, Last Delivery
+Quantity, cumulative delivered gallons and the expiring delivery binary sensor
+retain their cached known values during a failed poll.
 
 ## Historical analytics
 
@@ -260,11 +309,14 @@ retry timestamp while cooling down, rather than a guaranteed exact poll time.
 The diagnostic entities are updated locally each minute, without API requests.
 They remain available during a failed poll when a device has cached data.
 
-Cooldown and failure streak are runtime-local; restarting Home Assistant or
-reloading the integration resets this local state. Home Assistant's coordinator
-retry scheduling also handles automatic first-refresh setup retries. The
-adaptive policy applies to coordinator polling, not interactive configuration
-or reauthentication flows. No new cloud endpoints are used.
+Cooldown and failure streak are runtime-local but retained per configuration
+entry across setup retries and reloads. This also prevents older supported
+Home Assistant releases from making a new request prematurely when they retry
+initial setup. Restarting Home Assistant resets the local in-memory cooldown.
+The adaptive policy applies to coordinator polling, not interactive configuration
+or reauthentication flows. Initial platform setup reuses the first successful
+coordinator refresh instead of requesting another cloud update. No new cloud
+endpoints are used.
 
 ## Manual installation
 
@@ -278,13 +330,13 @@ For normal use, HACS is the recommended installation and update method.
 
 ## Versioning
 
-GitHub releases use tags matching the integration version in `manifest.json`.
+GitHub releases use tags matching the integration version in `manifest.json`. The candidate is intentionally not yet tagged or published.
 
 Example:
 
 ```text
-manifest.json: 0.6.2
-GitHub release: v0.6.2
+manifest.json: 0.6.4-rc.1
+development candidate only (not a published release)
 ```
 
 ## Support

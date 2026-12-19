@@ -108,6 +108,19 @@ class ApiBackoffTests(unittest.TestCase):
         self.clock.wall += timedelta(days=1)
         self.assertEqual(self.policy.remaining_seconds, 7200)
 
+    def test_entry_cache_retains_active_cooldown_and_isolates_accounts(self):
+        cache = {"a": self.policy}
+        self.policy.defer("rate_limited", 20000)
+        self.clock.advance(1000)
+        reused = backoff.backoff_for_entry(cache, "a", 3600)
+        other = backoff.backoff_for_entry(cache, "b", 3600)
+        self.assertIs(reused, self.policy)
+        self.assertEqual(reused.remaining_seconds, 19000)
+        self.assertEqual(reused.base_seconds, 3600)
+        self.assertEqual(reused.failures, 1)
+        self.assertIsNot(other, reused)
+        self.assertEqual(other.remaining_seconds, 0)
+
     def test_success_resets_streak_and_deadline(self):
         self.policy.defer("rate_limited")
         self.policy.reset()
@@ -144,6 +157,24 @@ class CoordinatorBackoffTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(poll.await_count, 2)
         self.assertEqual(self.coordinator.api_backoff.failures, 0)
         self.assertIsNone(self.coordinator.api_backoff.retry_at)
+
+    async def test_recreated_coordinator_does_not_bypass_setup_cooldown(self):
+        cache = {"entry": self.coordinator.api_backoff}
+        self.coordinator._async_poll_data = AsyncMock(
+            side_effect=backoff.TransientApiError("rate_limited", 18000)
+        )
+        with self.assertRaises(UpdateFailed):
+            await self.coordinator._async_update_data()
+        self.clock.advance(120)
+        recreated = object.__new__(coordinator.TankUtilityCoordinator)
+        recreated.api_backoff = backoff.backoff_for_entry(cache, "entry", 7200)
+        recreated._async_poll_data = AsyncMock(return_value={"test": {}})
+        with self.assertRaises(UpdateFailed) as caught:
+            await recreated._async_update_data()
+        self.assertEqual(caught.exception.retry_after, 17880)
+        recreated._async_poll_data.assert_not_awaited()
+        self.clock.advance(17880)
+        self.assertEqual(await recreated._async_update_data(), {"test": {}})
 
     async def test_transport_failures_are_sanitized_and_back_off(self):
         self.coordinator._async_poll_data = AsyncMock(

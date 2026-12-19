@@ -75,3 +75,19 @@ class ApiBackoff:
         except OverflowError:
             self.retry_at = datetime.max.replace(tzinfo=timezone.utc)
         return delay
+
+
+
+def backoff_for_entry(entries, entry_id, base_seconds):
+    """Keep the cooldown through local setup retries and entry reloads.
+
+    The cooldown remains in HA runtime memory rather than being shortened
+    by creating a new coordinator (including on HA 2026.1 setup retries).
+    """
+    if entry_id not in entries:
+        entries[entry_id] = ApiBackoff(base_seconds)
+    else:
+        # Apply a new normal interval to future failures, never to the
+        # already granted server cooldown.
+        entries[entry_id].base_seconds = max(1, ceil(base_seconds))
+    return entries[entry_id]

@@ -57,8 +57,8 @@ async def async_setup_entry(hass, entry, async_add_entities):
                          PropaneDeliveredGallonsTotal(coordinator, dev_id),
                          RollingConsumption(coordinator, dev_id, 7),
                          RollingConsumption(coordinator, dev_id, 30)])
-    async_add_entities(entities, update_before_add=True)
-    hass.async_create_task(coordinator.async_request_refresh())
+    # The config entry has already completed its first coordinator refresh.
+    async_add_entities(entities)
 
 class _Base(CoordinatorEntity, SensorEntity):
     _attr_has_entity_name = True
@@ -166,6 +166,10 @@ class LastDelivery(_Base):
         self._attr_suggested_object_id = slugify(f"{short_id}_last_delivery")
 
     @property
+    def available(self):
+        return self.dev_id in (self.coordinator.data or {})
+
+    @property
     def native_value(self):
         record = self.coordinator.data[self.dev_id].get("last_delivery") or {}
         return parse_timestamp(record.get("detected_at"))
@@ -181,6 +185,10 @@ class LastDeliveryQuantity(_Base):
         self._attr_unique_id = f"{short_id}_last_delivery_quantity"
         self._attr_name = "Last Delivery Quantity"
         self._attr_suggested_object_id = slugify(f"{short_id}_last_delivery_quantity")
+
+    @property
+    def available(self):
+        return self.dev_id in (self.coordinator.data or {})
 
     @property
     def native_value(self):
@@ -270,6 +278,10 @@ class PropaneDeliveredGallonsTotal(_Base):
         short_id = coordinator.data[dev_id].get("short_device_id") or dev_id
         self._attr_unique_id = f"{short_id}_propane_delivered_gal_total"
         self._attr_suggested_object_id = slugify(f"{short_id}_propane_delivered_gal_total")
+
+    @property
+    def available(self):
+        return self.dev_id in (self.coordinator.data or {})
 
     @property
     def native_value(self):

@@ -81,7 +81,7 @@ class TankUtilityNGConfigFlow(config_entries.ConfigFlow, domain=DOMAIN):
             user_input[CONF_DEVICES] = await client.async_list_devices()
         return self.async_create_entry(title="Tank Utility (Migrated)", data=user_input)
 
-class TankUtilityNGOptionsFlow(config_entries.OptionsFlow):
+class TankUtilityNGOptionsFlow(config_entries.OptionsFlowWithReload):
     async def async_step_init(self, user_input=None):
         from .const import (
             CONF_TEMP_UNIT_MODE, CONF_CAPACITY_UNIT_MODE, CONF_REFILL_PERCENT_THRESHOLD,

@@ -18,11 +18,11 @@ from .const import (
     CONF_REFILL_GALLON_MIN, CONF_UPDATE_INTERVAL_HOURS, DEFAULT_TEMP_UNIT_MODE,
     DEFAULT_CAPACITY_UNIT_MODE, DEFAULT_REFILL_PERCENT_THRESHOLD,
     DEFAULT_REFILL_GALLON_MIN, DEFAULT_UPDATE_INTERVAL_HOURS, DOMAIN,
-    CONF_DEVICES, GALLONS_PER_LITER,
+    CONF_DEVICES, GALLONS_PER_LITER, API_BACKOFF_DATA_KEY,
 )
 
 from .delivery import account_reading, delivery_active, parse_timestamp
-from .backoff import ApiBackoff, TransientApiError
+from .backoff import backoff_for_entry, TransientApiError
 
 _LOGGER = logging.getLogger(__name__)
 STORE_KEY = f"{DOMAIN}_state"
@@ -37,7 +37,9 @@ class TankUtilityCoordinator(DataUpdateCoordinator[dict[str, Any]]):
         self.store = Store(hass, STORE_VERSION, STORE_KEY)
         self.state: dict[str, Any] = {"last_gallons": {}, "total_used": {}, "_loaded": False}
         interval = timedelta(hours=int(entry.options.get(CONF_UPDATE_INTERVAL_HOURS, DEFAULT_UPDATE_INTERVAL_HOURS)))
-        self.api_backoff = ApiBackoff(interval.total_seconds())
+        self.api_backoff = backoff_for_entry(
+            hass.data.setdefault(API_BACKOFF_DATA_KEY, {}), entry.entry_id, interval.total_seconds()
+        )
         super().__init__(
             hass=hass, logger=_LOGGER, name=DOMAIN, config_entry=entry,
             update_interval=interval,

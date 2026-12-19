@@ -66,11 +66,17 @@ def account_reading(state, device_id, timestamp, capacity, level, pct_threshold,
         return 0.0, 0.0, total, deliveries.get(device_id)
 
     previous = float(gallons_map.get(device_id, gallons))
+    # Keep the original raw reading for adjacent-reading delivery detection
+    # and compatibility with the legacy stored state. The separate low-water
+    # consumption baseline prevents small upward fluctuations being counted
+    # as fuel usage when they fall back to the previously observed level.
+    baselines = state.setdefault("consumption_baseline_gal", {})
+    accepted = float(baselines.get(device_id, previous))
     # A changed capacity configuration is not physical fuel movement.
     comparable = previous_at is not None and capacities.get(device_id, capacity) == capacity
     delta = gallons - previous if comparable else 0.0
-    consumed = max(-delta, 0.0)
     refill = delta > 0 and (delta / capacity * 100 >= pct_threshold or delta >= gal_threshold)
+    consumed = 0.0 if refill or not comparable else max(accepted - gallons, 0.0)
     if refill:
         delivered_totals = state.setdefault("total_delivered_gal", {})
         delivered_totals[device_id] = float(delivered_totals.get(device_id, 0.0)) + delta
@@ -101,6 +107,7 @@ def account_reading(state, device_id, timestamp, capacity, level, pct_threshold,
     state.setdefault("total_delivered_gal", {}).setdefault(device_id, 0.0)
 
     total += consumed
+    baselines[device_id] = gallons if refill or not comparable else min(accepted, gallons)
     gallons_map[device_id] = gallons
     totals[device_id] = total
     timestamps[device_id] = timestamp.isoformat()

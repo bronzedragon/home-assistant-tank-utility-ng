@@ -36,3 +36,6 @@ DEFAULT_UPDATE_INTERVAL_HOURS = DEFAULT_UPDATE_HOURS
 # A daily-reporting monitor should not normally go 48 hours without a reading.
 CONF_READING_STALE_HOURS = "reading_stale_hours"
 DEFAULT_READING_STALE_HOURS = 48
+
+# Runtime state retained across entry setup retries and reloads.
+API_BACKOFF_DATA_KEY = f"{DOMAIN}_api_backoff"

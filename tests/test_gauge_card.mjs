@@ -1,0 +1,97 @@
+/* Simulated frontend gauge tests: no browser/network required. */
+import assert from "node:assert/strict";
+import { readFile } from "node:fs/promises";
+import { test } from "node:test";
+
+class Element {
+  constructor() { this.children=[]; this.innerHTML=""; this.listeners={}; }
+  appendChild(e) { this.children.push(e); }
+  querySelector(selector) { return this.children.find(e=>e.selector===selector) || null; }
+  addEventListener(name, fn) { this.listeners[name]=fn; }
+}
+let Gauge;
+globalThis.HTMLElement=class extends Element {
+  constructor(){super();this.isConnected=true;this.events=[];}
+  attachShadow(){this.shadowRoot=new Element();}
+  dispatchEvent(event){this.events.push(event);return true;}
+};
+const navigation=[], opened=[];
+const registry = new Map();
+globalThis.customElements={get:(k)=>registry.get(k),define:(k,v)=>{registry.set(k,v);Gauge=v;}};
+globalThis.window={
+  customCards:[], location:{origin:"https://example.invalid",href:"https://example.invalid/lovelace"},
+  open:(...args)=>opened.push(args),dispatchEvent:()=>{},
+};
+globalThis.history={pushState:(a,b,path)=>navigation.push(path)};
+globalThis.document={createElement:()=>new Element()};
+const source=await readFile(new URL("../custom_components/tank_utility_ng/frontend/tank-utility-ng-gauge.js",import.meta.url),"utf8");
+await import("data:text/javascript;base64,"+Buffer.from(source).toString("base64"));
+const config={
+  tank_level:"sensor.level",gallons_remaining:"sensor.gallons",tank_capacity:"sensor.capacity",
+  delivery:"binary_sensor.delivery",reading_stale:"binary_sensor.stale",api_connected:"binary_sensor.connected",
+  gas_consumption:"sensor.gas",
+};
+function states(level="65",gallons="208",extra={}){
+  return {states:{
+    "sensor.level":{state:level},
+    "sensor.gallons":{state:gallons,attributes:{unit_of_measurement:"gal"}},
+    "sensor.capacity":{state:"320",attributes:{orientation:"horizontal"}},
+    "sensor.gas":{state:"400",attributes:{unit_of_measurement:"ft³"}},
+    ...extra,
+  }};
+}
+function make(){const card=new Gauge();card.setConfig(config);return card;}
+
+test("gauge preserves actual zero and refuses to substitute zero for missing readings",()=>{
+  const card=make();
+  card.hass=states("0","0");
+  assert.match(card._root.innerHTML,/class="label level">0%/);
+  card.hass=states("unavailable","unavailable");
+  assert.match(card._root.innerHTML,/Tank reading unavailable/);
+  assert.match(card._root.innerHTML,/class="label level">—/);
+  assert.doesNotMatch(card._root.innerHTML,/class="label level">0%/);
+  assert.doesNotMatch(card._root.innerHTML,/<g clip-path/);
+});
+
+test("gauge shows stale state, History and Energy, and escapes data labels",()=>{
+  const card=make();
+  card.hass=states("65","<test & value>",{"binary_sensor.stale":{state:"on"}});
+  assert.match(card._root.innerHTML,/Stale tank reading/);
+  assert.match(card._root.innerHTML,/history-action/);
+  assert.match(card._root.innerHTML,/energy-action/);
+  assert.match(card._root.innerHTML,/&lt;test &amp; value&gt;/);
+  assert.doesNotMatch(card._root.innerHTML,/<test & value>/);
+});
+
+test("delivery indicator retains timestamp-based expiry and uses local timer",()=>{
+  const card=make();
+  const now=Date.now;
+  const start=Date.parse("2026-12-18T00:00:00Z");
+  try{
+    Date.now=()=>start+1000;
+    const delivery={state:"on",attributes:{detected_at:new Date(start).toISOString(),expires_at:new Date(start+86400000).toISOString()}};
+    card.hass=states("65","208",{"binary_sensor.delivery":delivery});
+    assert.match(card._root.innerHTML,/>DELIVERY<animate/);
+    assert.ok(card._deliveryTimer);
+    Date.now=()=>start+86400000;
+    card._render();
+    assert.doesNotMatch(card._root.innerHTML,/>DELIVERY<animate/);
+  }finally{Date.now=now;card.disconnectedCallback();}
+});
+
+test("more-info and navigation use configured local entities and safe URL protocols",()=>{
+  const card=make();
+  card._showMoreInfo("sensor.level");
+  assert.equal(card.events[0].type,"hass-more-info");
+  assert.deepEqual(card.events[0].detail,{entityId:"sensor.level"});
+  card._navigate("/energy");
+  assert.equal(navigation.at(-1),"/energy");
+  const before=navigation.length;
+  card._navigate("//example.invalid");
+  assert.equal(navigation.length,before);
+  card._handleAction({action:"url",url_path:"https://example.invalid/info"},"sensor.level");
+  assert.equal(opened.at(-1)[0],"https://example.invalid/info");
+  const n=opened.length;
+  card._handleAction({action:"url",url_path:"file:///tmp/test"},"sensor.level");
+  assert.equal(opened.length,n);
+});

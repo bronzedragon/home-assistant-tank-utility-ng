@@ -23,7 +23,7 @@ async def async_setup_entry(hass, entry, async_add_entities):
         entities.append(BatteryWarning(coordinator, dev_id))
         entities.append(BatteryCritical(coordinator, dev_id))
         entities.extend([ReadingStale(coordinator, dev_id), ApiConnected(coordinator, dev_id), ApiBackoffActive(coordinator, dev_id)])
-    async_add_entities(entities, update_before_add=True)
+    async_add_entities(entities)
 
 
 class _Base(CoordinatorEntity, BinarySensorEntity):
@@ -59,7 +59,12 @@ class DeliveryDetected(_Base):
 
     @property
     def _delivery(self):
-        return self.coordinator.data.get(self.dev_id, {}).get("last_delivery")
+        return (self.coordinator.data or {}).get(self.dev_id, {}).get("last_delivery")
+
+    @property
+    def available(self):
+        # The locally expiring event remains known during a failed API poll.
+        return self.dev_id in (self.coordinator.data or {})
 
     @property
     def is_on(self):

@@ -70,6 +70,39 @@ class HistoricalAnalyticsTests(unittest.TestCase):
         self.reading(102, 24)
         self.assertEqual(self.state["total_delivered_gal"]["tank"], 0)
 
+    def test_small_rebound_never_counts_twice_as_consumption(self):
+        self.reading(100, 0)
+        self.reading(98, 24)
+        self.reading(101, 48)
+        self.state = json.loads(json.dumps(self.state))
+        self.assertEqual(self.reading(98, 72)[1], 0)
+        self.assertAlmostEqual(self.reading(97, 96)[1], 1)
+        self.assertAlmostEqual(self.state["total_used"]["tank"], 3)
+        self.assertAlmostEqual(self.state["last_gallons"]["tank"], 97)
+        self.assertAlmostEqual(self.state["consumption_baseline_gal"]["tank"], 97)
+
+    def test_adjacent_readings_still_control_delivery_detection(self):
+        self.reading(100, 0)
+        self.reading(105, 24)
+        # Cumulative upward drift is not a qualifying adjacent jump.
+        self.reading(110, 48)
+        self.assertEqual(self.state["total_delivered_gal"]["tank"], 0)
+        self.assertEqual(self.state["consumption_baseline_gal"]["tank"], 100)
+        # A real adjacent increase is counted exactly once.
+        self.reading(150, 72)
+        self.assertEqual(self.state["total_delivered_gal"]["tank"], 40)
+        self.assertEqual(self.state["consumption_baseline_gal"]["tank"], 150)
+        self.reading(148, 96)
+        self.assertEqual(self.state["total_used"]["tank"], 2)
+
+    def test_previous_timestamped_state_migrates_baseline(self):
+        self.reading(100, 0)
+        self.reading(97, 24)
+        del self.state["consumption_baseline_gal"]
+        self.reading(95, 48)
+        self.assertEqual(self.state["total_used"]["tank"], 5)
+        self.assertEqual(self.state["consumption_baseline_gal"]["tank"], 95)
+
     def test_complete_7_day_rate(self):
         for day in range(8):
             self.reading(200 - day * 2, day * 24)
