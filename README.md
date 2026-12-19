@@ -2,7 +2,7 @@
 
 A modern Home Assistant custom integration for Tank Utility propane tank monitors.
 
-> **Development release candidate:** 0.6.4-rc.1 is staged for validation.
+> **Development release candidate:** 0.6.4-rc.2 is under validation; 0.6.4-rc.1 was published for testing.
 > The published stable release remains v0.6.3. See
 > [release validation](docs/release-validation.md) before upgrading a live installation.
 
@@ -22,7 +22,7 @@ A modern Home Assistant custom integration for Tank Utility propane tank monitor
 - Entity-ID migration guidance
 - Local Home Assistant brand icon support
 - HACS-managed installation and updates
-- **Included `tank-utility-ng-analytics` card** with aligned daily history, selectable ranges, delivery markers, optional temperature comparison and native Energy date-selector mode
+- **Included `tank-utility-ng-analytics` card** with aligned daily history, selectable ranges, delivery markers, automatically matched tank temperature (with external sensor override) and native Energy date-selector mode
 - **Included `tank-utility-ng-gauge` Lovelace card** with capacity/orientation-aware tank artwork, static fill level, gauge colors, and delivery highlighting
 
 ## HACS installation
@@ -220,18 +220,31 @@ title: House tank analytics
 tank_level: sensor.house_tank_tank_level
 consumption: sensor.house_tank_propane_consumption
 deliveries: sensor.house_tank_propane_delivered_gal_total
-outdoor_temperature: sensor.replace_with_outdoor_temperature
 days: 30
 ```
 
 Only `tank_level` (percent measurement) and `consumption` (cumulative
-US gallons) are required. Both optional entities can be omitted. Replace
-the sample IDs with the actual IDs in your installation. Select a gallons
-consumption sensor, not the cumulative gas or energy equivalent.
+US gallons) are required. Deliveries are optional. Replace the sample IDs
+with the actual IDs in your installation. Select a gallons consumption
+sensor, not the cumulative gas or energy equivalent.
 
-When both delivery and outdoor temperature sensors are configured, the
-card reports descriptive Pearson correlation between daily minimum
-temperature and recorded gallons consumed. It requires at least seven
+By default the card finds the monitor's own temperature measurement using
+the full device identifier and Tank Utility temperature attributes shared
+with the selected tank. Renamed entities are supported, and if there are
+zero or multiple matching sensors the card does not guess. It checks for
+a changed source when the chart is refreshed and periodically (up to five
+minutes); no additional cloud or registry API calls are made. The series
+is labelled **Minimum tank temperature**. The lowest observed monitor
+temperature on a Recorder day is not necessarily the ambient air minimum.
+
+To override the source, set `outdoor_temperature: sensor.your_outdoor_temperature`.
+The existing option is retained for backward compatibility; it can also
+explicitly select the monitor temperature sensor. To disable temperature
+comparison altogether, set `outdoor_temperature: false`.
+
+When both a delivery counter and a resolved temperature sensor are
+available, the card reports descriptive Pearson correlation between
+daily minimum recorded temperature and recorded gallons consumed. It requires at least seven
 matched, completed days with a known zero delivery change, excludes
 today and missing data, and suppresses the result when either series has
 no variability. This association uses recorded poll-day values and is not
@@ -330,14 +343,12 @@ For normal use, HACS is the recommended installation and update method.
 
 ## Versioning
 
-GitHub releases use tags matching the integration version in `manifest.json`. The candidate is intentionally not yet tagged or published.
-
-Example:
-
-```text
-manifest.json: 0.6.4-rc.1
-development candidate only (not a published release)
-```
+GitHub releases use tags matching the integration version in `manifest.json`.
+Release candidates have prerelease tags such as `v0.6.4-rc.2` and are explicitly
+marked non-production ready when published. Enable prereleases for Tank
+Utility NG in HACS to test them; the stable release remains v0.6.3 until live
+acceptance is complete. The original consolidation branch name is retained
+for the existing PR; released tags are never moved.
 
 ## Support
 

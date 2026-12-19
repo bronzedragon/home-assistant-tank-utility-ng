@@ -78,3 +78,56 @@ test("native Energy graphs use supported daily stat types and shared collection 
   assert.ok(cards.slice(1).every(c=>c.energy_date_selection && c.period==="day"));
   assert.ok(card.nativeCardConfigs({...config,show_date_selector:false},"°F").every(c=>c.type==="statistics-graph"));
 });
+
+const tempState = (deviceId) => ({
+  state: "24.36",
+  attributes: {
+    device_id: deviceId, device_class: "temperature", state_class: "measurement",
+    unit_of_measurement: "°F", reported_temperature: 24.36, reported_unit_detected: "F",
+  },
+});
+const automatic = card.validateConfig({
+  tank_level: "sensor.house_tank_tank_level",
+  consumption: "sensor.house_tank_propane_consumption",
+  deliveries: "sensor.yard_west_house_tank_propane_delivered",
+});
+const tankStates = {
+  [automatic.tank_level]: { attributes: { device_id: "tank-one" } },
+  "sensor.renamed_monitor_thermometer": tempState("tank-one"),
+  "sensor.other_tank_temperature": tempState("tank-two"),
+  "sensor.house_tank_tank_temperature": { attributes:{device_class:"temperature",state_class:"measurement"} },
+};
+
+test("auto-selects the same monitor by full device identity, not name or prefix", () => {
+  const source = card.resolveTemperatureSource(automatic, tankStates);
+  assert.deepEqual(source, {id:"sensor.renamed_monitor_thermometer",kind:"tank"});
+  const configSeries = card.statisticSeries(automatic,"°F",source);
+  assert.equal(configSeries.at(-1).label,"Minimum tank temperature");
+  assert.equal(configSeries.at(-1).type,"min");
+  assert.equal(configSeries.at(-1).unit,"°F");
+  const cards = card.nativeCardConfigs(automatic,"°F",source);
+  assert.equal(cards.at(-1).title,"Minimum tank temperature");
+  assert.equal(cards.at(-1).entities[0].entity,source.id);
+});
+
+test("explicit external override, explicit tank sensor, and opt-out preserve configuration", () => {
+  const override = card.validateConfig({...automatic,outdoor_temperature:"sensor.weather"});
+  assert.deepEqual(card.resolveTemperatureSource(override,tankStates),{id:"sensor.weather",kind:"outdoor"});
+  assert.deepEqual(card.resolveTemperatureSource({...automatic,outdoor_temperature:"sensor.renamed_monitor_thermometer"},tankStates),
+    {id:"sensor.renamed_monitor_thermometer",kind:"tank"});
+  const disabled = card.validateConfig({...automatic,outdoor_temperature:false});
+  assert.equal(card.resolveTemperatureSource(disabled,tankStates),null);
+  assert.equal(card.statisticSeries(disabled,"°F").length,3);
+  assert.throws(()=>card.validateConfig({...automatic,outdoor_temperature:true}));
+  assert.throws(()=>card.validateConfig({...automatic,outdoor_temperature:automatic.consumption}));
+});
+
+test("never guesses an ambiguous, unrelated, absent or non-measurement source", () => {
+  assert.equal(card.resolveTemperatureSource(automatic,{}),null);
+  assert.equal(card.resolveTemperatureSource(automatic,{...tankStates,"sensor.another_copy":tempState("tank-one")}),null);
+  const changed = {...tankStates};
+  changed["sensor.renamed_monitor_thermometer"]={attributes:{...tempState("tank-one").attributes,state_class:"total"}};
+  assert.equal(card.resolveTemperatureSource(automatic,changed),null);
+  changed["sensor.renamed_monitor_thermometer"]={attributes:{device_id:"tank-one",device_class:"temperature",state_class:"measurement"}};
+  assert.equal(card.resolveTemperatureSource(automatic,changed),null);
+});

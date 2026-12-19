@@ -1,8 +1,21 @@
 # Changelog
 
-## 0.6.4-rc.1 — staged candidate
+## 0.6.4-rc.2 — analytics temperature refinement
 
-Not a published release. This consolidation includes the delivery, reliability,
+- Automatically select the unique Tank Utility temperature sensor matching
+  the configured tank-level entity's full monitor device identifier.
+- Distinguish the minimum recorded tank temperature from an external
+  outdoor sensor; use the selected temperature in the existing matched-day
+  consumption correlation and native Energy charts.
+- Preserve the `outdoor_temperature` entity override and support
+  `outdoor_temperature: false` to omit the temperature series.
+- Do not guess on missing or ambiguous device associations; refresh
+  source selection without additional cloud requests.
+- No accounting, conversion, sensor registry, or Recorder metadata changes.
+
+## 0.6.4-rc.1 — published prerelease
+
+Validated by GitHub Actions run #85 and installed for initial HAOS testing. This consolidation includes the delivery, reliability,
 historical analytics and bundled analytics-card work from PRs #3–#6, and the
 compatible gauge UX and rebound-accounting portions of PR #2. The existing
 statistics metadata and conversion factors are intentionally unchanged.

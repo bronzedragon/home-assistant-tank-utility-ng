@@ -13,7 +13,9 @@ export function validateConfig(config) {
     throw new Error("Configure tank_level and consumption sensor entity IDs");
   }
   for (const key of ["deliveries", "outdoor_temperature"]) {
-    if (config[key] != null && !sensorId(config[key])) throw new Error("Invalid sensor ID: " + key);
+    if (config[key] != null && !(key === "outdoor_temperature" && config[key] === false) && !sensorId(config[key])) {
+      throw new Error("Invalid sensor ID: " + key);
+    }
   }
   const configuredIds = [config.tank_level, config.consumption, config.deliveries, config.outdoor_temperature].filter(Boolean);
   if (new Set(configuredIds).size !== configuredIds.length) throw new Error("Use distinct sensor IDs for each statistic");
@@ -65,12 +67,37 @@ export function calendarWindow(now, days, zone) {
   return { keys, today, start: new Date(first - 2 * DAY_MS).toISOString(), end: new Date(now).toISOString() };
 }
 
-export function statisticSeries(config, temperatureUnit) {
+// Match the vendor device identifier, not a display name or a shared prefix.
+// The Tank Utility temperature sensor exposes both reported-temperature attributes.
+function isTankTemperature(state, tankDeviceId) {
+  const attrs = state?.attributes;
+  return Boolean(tankDeviceId && attrs?.device_id === tankDeviceId &&
+    attrs.device_class === "temperature" && attrs.state_class === "measurement" &&
+    Object.prototype.hasOwnProperty.call(attrs, "reported_temperature") &&
+    Object.prototype.hasOwnProperty.call(attrs, "reported_unit_detected"));
+}
+
+export function resolveTemperatureSource(config, states = {}) {
+  if (config.outdoor_temperature === false) return null;
+  const tankDeviceId = states[config.tank_level]?.attributes?.device_id;
+  const source = (id, tank) => ({ id, kind: tank ? "tank" : "outdoor" });
+  if (sensorId(config.outdoor_temperature)) {
+    return source(config.outdoor_temperature, isTankTemperature(states[config.outdoor_temperature], tankDeviceId));
+  }
+  if (typeof tankDeviceId !== "string" || !tankDeviceId) return null;
+  const reserved = new Set([config.tank_level, config.consumption, config.deliveries]);
+  const matches = Object.entries(states).filter(([id, state]) =>
+    sensorId(id) && !reserved.has(id) && isTankTemperature(state, tankDeviceId));
+  // Do not guess if more than one sensor claims the same physical monitor.
+  return matches.length === 1 ? source(matches[0][0], true) : null;
+}
+
+export function statisticSeries(config, temperatureUnit, temperature = resolveTemperatureSource(config)) {
   const all = [
     { id: config.tank_level, key: "level", type: "mean", label: "Tank level", unit: "%", color: "#0284c7", kind: "line" },
     { id: config.consumption, key: "used", type: "change", label: "Propane used", unit: "gal", color: "#0d9488", kind: "bar" },
     { id: config.deliveries, key: "delivered", type: "change", label: "Detected deliveries", unit: "gal", color: "#d97706", kind: "bar" },
-    { id: config.outdoor_temperature, key: "temperature", type: "min", label: "Minimum outdoor temperature", unit: temperatureUnit, color: "#a855f7", kind: "line" },
+    { id: temperature?.id, key: "temperature", type: "min", label: temperature?.kind === "tank" ? "Minimum tank temperature" : "Minimum outdoor temperature", unit: temperatureUnit, color: "#a855f7", kind: "line" },
   ];
   return all.filter((s) => s.id);
 }
@@ -111,10 +138,10 @@ export function temperatureCorrelation(rows, today) {
   return { n, r: xx > 0 && yy > 0 ? Math.max(-1, Math.min(1, xy / Math.sqrt(xx * yy))) : null };
 }
 
-export function nativeCardConfigs(config, temperatureUnit) {
+export function nativeCardConfigs(config, temperatureUnit, temperature = resolveTemperatureSource(config)) {
   const key = config.collection_key ? { collection_key: config.collection_key } : {};
   const cards = config.show_date_selector ? [{ type: "energy-date-selection", ...key }] : [];
-  for (const series of statisticSeries(config, temperatureUnit)) {
+  for (const series of statisticSeries(config, temperatureUnit, temperature)) {
     cards.push({
       type: "statistics-graph", title: series.label,
       entities: [{ entity: series.id, name: series.label, color: series.color }],
@@ -164,6 +191,9 @@ if (typeof HTMLElement !== "undefined" && typeof window !== "undefined") {
       this._nativeBuilt = false;
       this._nativeBuilding = false;
       this._nativeCards = [];
+      this._temperatureSource = null;
+      this._temperatureCheckedAt = null;
+      this._temperatureDeviceId = null;
       if (this._observer) this._observer.disconnect();
       if (!this.shadowRoot) this.attachShadow({ mode: "open" });
       this.shadowRoot.innerHTML = `
@@ -217,6 +247,7 @@ if (typeof HTMLElement !== "undefined" && typeof window !== "undefined") {
             </div>
             <div class="native" hidden></div>
             <p class="native-status status" role="status" hidden></p>
+            <p class="note temperature-note" hidden></p>
           </div>
         </ha-card>`;
       this._el = (selector) => this.shadowRoot.querySelector(selector);
@@ -264,6 +295,8 @@ if (typeof HTMLElement !== "undefined" && typeof window !== "undefined") {
         this._lastAttempt = 0;
         this._rows = [];
         this._nativeBuilding = false;
+        this._nativeBuilt = false;
+        this._temperatureCheckedAt = null;
       }
       if (!prior || changedConnection || changedLocale || this._config?.energy_date_selection) this._render();
     }
@@ -298,11 +331,43 @@ if (typeof HTMLElement !== "undefined" && typeof window !== "undefined") {
     _render() {
       if (!this.isConnected || !this._hass || !this._config || !this._el) return;
       if (this._config.energy_date_selection) {
+        this._syncTemperature();
         if (!this._nativeBuilt && !this._nativeBuilding) this._buildNative();
         for (const card of this._nativeCards) card.hass = this._hass;
       } else {
         this._load(false);
       }
+    }
+
+    _syncTemperature(force = false) {
+      const states = this._hass.states || {};
+      const deviceId = states[this._config.tank_level]?.attributes?.device_id;
+      const now = Date.now();
+      // Avoid scanning the whole HA state registry on every unrelated update.
+      // Re-evaluate periodically, when the associated tank changes, or on refresh.
+      if (!force && this._temperatureCheckedAt != null &&
+          this._temperatureDeviceId === deviceId &&
+          now - this._temperatureCheckedAt < REFRESH_MS) return;
+      this._temperatureCheckedAt = now;
+      this._temperatureDeviceId = deviceId;
+      const source = resolveTemperatureSource(this._config, states);
+      const previous = this._temperatureSource;
+      this._temperatureSource = source;
+      const note = this._el(".temperature-note");
+      note.hidden = this._config.outdoor_temperature === false;
+      note.textContent = source?.kind === "tank"
+        ? "Tank monitor temperature is the minimum recorded sample for each day, not necessarily the ambient air minimum."
+        : source ? "Outdoor temperature is the minimum recorded sample for each day."
+          : "No matching tank temperature sensor found. Configure an outdoor_temperature sensor to select one explicitly, or set it to false to hide temperature.";
+      if (source?.id === previous?.id && source?.kind === previous?.kind) return;
+      // A changed source must never reuse an in-flight or cached chart for another sensor.
+      this._generation = (this._generation || 0) + 1;
+      this._requestKey = null;
+      this._attemptKey = null;
+      this._loadedKey = null;
+      this._lastAttempt = 0;
+      this._nativeBuilt = false;
+      this._nativeBuilding = false;
     }
 
     _syncRange() {
@@ -322,7 +387,7 @@ if (typeof HTMLElement !== "undefined" && typeof window !== "undefined") {
         if (!this.isConnected || generation !== this._generation) return;
         const native = this._el(".native");
         native.replaceChildren();
-        this._nativeCards = nativeCardConfigs(this._config, temperatureUnit(this._hass)).map((cfg) => {
+        this._nativeCards = nativeCardConfigs(this._config, temperatureUnit(this._hass), this._temperatureSource).map((cfg) => {
           const card = helpers.createCardElement(cfg); card.hass = this._hass;
           native.appendChild(card); return card;
         });
@@ -341,12 +406,13 @@ if (typeof HTMLElement !== "undefined" && typeof window !== "undefined") {
 
     async _load(force) {
       if (!this.isConnected || !this._hass || !this._config || this._config.energy_date_selection) return;
+      this._syncTemperature(force);
       const now = Date.now();
       const zone = safeTimeZone(this._hass.config && this._hass.config.time_zone);
       const unit = temperatureUnit(this._hass);
       const windowData = calendarWindow(now, this._days, zone);
-      const series = statisticSeries(this._config, unit);
-      const key = JSON.stringify([this._days, zone, unit, windowData.today, series.map((s) => s.id)]);
+      const series = statisticSeries(this._config, unit, this._temperatureSource);
+      const key = JSON.stringify([this._days, zone, unit, windowData.today, series.map((s) => [s.id, s.label])]);
       if (this._requestKey === key) return;
       if (!force && this._attemptKey === key && now - this._lastAttempt < REFRESH_MS) return;
       const generation = ++this._generation;
@@ -419,12 +485,13 @@ if (typeof HTMLElement !== "undefined" && typeof window !== "undefined") {
         metric.append(label, value); detail.appendChild(metric);
       }
       const correlation = this._el(".correlation");
-      correlation.hidden = !(this._config.outdoor_temperature && this._config.deliveries);
+      correlation.hidden = !(this._temperatureSource && this._config.deliveries);
       if (!correlation.hidden) {
         const stat = temperatureCorrelation(this._rows, this._today);
+        const label = this._temperatureSource.kind === "tank" ? "Tank temperature" : "Outdoor temperature";
         correlation.textContent = stat.r == null
-          ? "Temperature correlation: unavailable (" + stat.n + " matched non-delivery days; requires at least 7 and variable readings)."
-          : "Temperature / consumption correlation: r = " + stat.r.toFixed(2) + " (" + stat.n + " matched non-delivery days). Recorded association, not a forecast.";
+          ? label + " correlation: unavailable (" + stat.n + " matched non-delivery days; requires at least 7 and variable readings)."
+          : label + " / consumption correlation: r = " + stat.r.toFixed(2) + " (" + stat.n + " matched non-delivery days). Recorded association, not a forecast.";
       }
     }
 
@@ -531,7 +598,7 @@ if (typeof HTMLElement !== "undefined" && typeof window !== "undefined") {
   if (!window.customCards.some((card) => card.type === CARD_TAG)) {
     window.customCards.push({
       type: CARD_TAG, name: "Tank Utility NG Analytics",
-      description: "Recorder-based tank, consumption, delivery and optional outdoor temperature history.",
+      description: "Recorder-based tank, consumption, delivery and automatically matched tank temperature history.",
     });
   }
 }

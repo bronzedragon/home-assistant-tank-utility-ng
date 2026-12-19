@@ -1,9 +1,10 @@
 # Paste into a Manual Lovelace card; replace each sample entity ID.
-# deliveries and outdoor_temperature are optional.
+# deliveries is optional; temperature defaults to the associated tank monitor.
 type: custom:tank-utility-ng-analytics
 title: House tank analytics
 tank_level: sensor.house_tank_tank_level
 consumption: sensor.house_tank_propane_consumption
 deliveries: sensor.house_tank_propane_delivered_gal_total
-outdoor_temperature: sensor.replace_with_outdoor_temperature
+# Set outdoor_temperature: sensor.your_outdoor_temperature to override.
+# Set outdoor_temperature: false to disable temperature.
 days: 30

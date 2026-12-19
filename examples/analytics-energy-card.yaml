@@ -6,7 +6,8 @@ title: House tank analytics
 tank_level: sensor.house_tank_tank_level
 consumption: sensor.house_tank_propane_consumption
 deliveries: sensor.house_tank_propane_delivered_gal_total
-outdoor_temperature: sensor.replace_with_outdoor_temperature
+# Set outdoor_temperature: sensor.your_outdoor_temperature to override.
+# Set outdoor_temperature: false to disable temperature.
 energy_date_selection: true
 show_date_selector: true
 collection_key: energy_propane

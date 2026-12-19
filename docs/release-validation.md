@@ -1,7 +1,8 @@
 # Tank Utility NG 0.6.4 release validation
 
-This is a draft release-candidate procedure. The stable version is 0.6.3.
-Do not merge or publish the candidate until CI and live validation are complete.
+This is the release-candidate procedure. The stable version is 0.6.3.
+Do not merge or publish a stable release until CI and live validation are complete.
+Candidate prereleases may be published after CI succeeds for live testing.
 
 ## 1. GitHub validation
 
@@ -38,11 +39,12 @@ Dashboard selection after the update.
 
 ## 3. Install the draft code for testing
 
-The candidate is not a HACS release. Download the candidate branch archive
-from GitHub, copy the candidate's `custom_components/tank_utility_ng` code
-directory into the test HA installation using your usual supported file-access
-method, and restart Home Assistant. Preserve your existing config entry and
-stored accounting data. Confirm version `0.6.4-rc.1` in the integration details.
+If the candidate is published as a GitHub prerelease, enable prereleases for
+Tank Utility NG in HACS and install the candidate there. Otherwise download
+the candidate branch archive and copy the code directory into the test HA
+installation using your usual supported file-access method. Restart Home
+Assistant, preserve your existing config entry and stored accounting data,
+and confirm the candidate version in the integration details.
 
 ## 4. Acceptance checklist
 
@@ -66,7 +68,9 @@ stored accounting data. Confirm version `0.6.4-rc.1` in the integration details.
 - [ ] Gauge: correct tank artwork, fill, unavailable reading handling, optional
   freshness status, History and Energy actions, and keyboard navigation.
 - [ ] Analytics: 7/30/90/365-day ranges, daily statistic selection, genuine
-  missing values, delivery markers, optional outdoor-temperature series.
+  missing values, delivery markers, automatically associated tank temperature,
+  explicit outdoor temperature override and temperature opt-out. Confirm the
+  temperature is labelled correctly and uses the daily recorded minimum.
 - [ ] Native Energy mode follows the configured date selector and collection.
 - [ ] Check Safari on a desktop and mobile-sized dashboard for clipping,
   navigation, card registration and redraw behavior.

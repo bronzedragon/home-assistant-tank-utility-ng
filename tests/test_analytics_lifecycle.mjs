@@ -138,3 +138,66 @@ test("native mode delegates to HA helpers instead of making direct Recorder requ
   assert.ok(instance._nativeCards.every(card=>card.hass===hass));
   instance.disconnectedCallback();
 });
+
+function tankStates(temperatureId = "sensor.renamed_temperature", deviceId = "tank-a") {
+  return {
+    "sensor.level": {attributes:{device_id:deviceId}},
+    [temperatureId]: {attributes:{device_id:deviceId,device_class:"temperature",state_class:"measurement",
+      reported_temperature:24.36,reported_unit_detected:"F"}},
+    "sensor.another_monitor": {attributes:{device_id:"tank-b",device_class:"temperature",state_class:"measurement",
+      reported_temperature:30,reported_unit_detected:"F"}},
+  };
+}
+
+test("automatic tank temperature is queried and labelled in combined charts", async () => {
+  const instance = new Card();
+  const {outdoor_temperature,...auto} = config;
+  instance.setConfig(auto);
+  const {hass,requests} = mockHass();
+  instance.hass={...hass,states:tankStates()};
+  assert.deepEqual(requests[0].request.statistic_ids,["sensor.level","sensor.used","sensor.delivered","sensor.renamed_temperature"]);
+  requests[0].resolve(resolvedRows(requests[0].request));
+  await flush();
+  assert.equal(instance._series.at(-1).label,"Minimum tank temperature");
+  assert.match(instance._el(".correlation").textContent,/Tank temperature correlation/);
+  assert.match(instance._el(".temperature-note").textContent,/not necessarily the ambient air minimum/);
+  instance.disconnectedCallback();
+});
+
+test("manual refresh discovers a changed temperature source and rejects obsolete statistics", async () => {
+  const instance = new Card();
+  const {outdoor_temperature,...auto} = config;
+  instance.setConfig(auto);
+  const {hass,requests}=mockHass();
+  instance.hass={...hass,states:tankStates("sensor.old_temperature")};
+  instance.hass={...hass,states:tankStates("sensor.new_temperature")};
+  instance._load(true);
+  assert.equal(requests.length,2);
+  assert.equal(requests[1].request.statistic_ids.at(-1),"sensor.new_temperature");
+  requests[1].resolve(resolvedRows(requests[1].request));
+  await flush();
+  const newKey=instance._loadedKey;
+  requests[0].resolve(resolvedRows(requests[0].request));
+  await flush();
+  assert.equal(instance._loadedKey,newKey);
+  assert.equal(instance._series.at(-1).id,"sensor.new_temperature");
+  instance.disconnectedCallback();
+});
+
+test("native Energy charts discover tank temperature without direct Recorder queries", async () => {
+  const nativeConfigs=[];
+  window.loadCardHelpers=async()=>({createCardElement:(cfg)=>{
+    nativeConfigs.push(cfg); return new Element();
+  }});
+  const instance=new Card();
+  const {outdoor_temperature,...auto}=config;
+  instance.setConfig({...auto,energy_date_selection:true});
+  const {hass,requests}=mockHass();
+  instance.hass={...hass,states:tankStates()};
+  await flush();
+  assert.equal(nativeConfigs.length,5);
+  assert.equal(nativeConfigs.at(-1).title,"Minimum tank temperature");
+  assert.equal(nativeConfigs.at(-1).entities[0].entity,"sensor.renamed_temperature");
+  assert.equal(requests.length,0);
+  instance.disconnectedCallback();
+});
