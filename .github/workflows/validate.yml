@@ -29,3 +29,23 @@ jobs:
           persist-credentials: false
       - name: Hassfest validation
         uses: home-assistant/actions/hassfest@master
+
+  test-delivery:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.13"
+      - name: Compile integration
+        run: python -m compileall -q custom_components/tank_utility_ng
+      - name: Offline regression tests
+        run: python -m unittest discover -s tests -v
+      - name: Bundled frontend syntax
+        run: |
+          node --check custom_components/tank_utility_ng/frontend/tank-utility-ng-gauge.js
+          node --input-type=module --check < custom_components/tank_utility_ng/frontend/tank-utility-ng-analytics.js
+      - name: Offline bundled card tests
+        run: node --test tests/test_gauge_card.mjs tests/test_analytics_card.mjs tests/test_analytics_lifecycle.mjs
