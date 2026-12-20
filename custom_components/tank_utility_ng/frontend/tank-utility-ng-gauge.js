@@ -32,33 +32,53 @@ class TankUtilityNGGauge extends HTMLElement {
       const style = document.createElement("style");
       style.textContent = `
         ha-card { overflow: hidden; }
-        .wrap { position: relative; width: 100%; aspect-ratio: 1 / 1; }
-        .tank { width: 100%; height: 100%; display: block; }
-        .label { position: absolute; left: 50%; transform: translateX(-50%); color: white; text-shadow: 0 0 5px rgba(0,0,0,.85); font-family: var(--ha-card-header-font-family, system-ui, sans-serif); text-align: center; pointer-events: none; user-select: none; }
-        .level { top: 15%; font-size: 28px; font-weight: 800; line-height: 1; }
-        .gallons { top: 23%; font-size: 15px; font-weight: 600; }
+        .wrap { width: 100%; cursor: pointer; text-align: center; padding: 14px 12px 0; box-sizing: border-box; color: var(--primary-text-color); }
+        .tank { width: 100%; max-width: 340px; height: auto; display: block; margin: -4px auto 0; }
+        .heading { font-size: 16px; font-weight: 500; margin: 0 0 6px; overflow-wrap: anywhere; }
+        .label { font-family: var(--ha-card-header-font-family, system-ui, sans-serif); font-variant-numeric: tabular-nums; overflow-wrap: anywhere; }
+        .level { font-size: 30px; font-weight: 700; line-height: 1.2; }
+        .gallons { color: var(--secondary-text-color); font-size: 16px; font-weight: 500; }
+        .wrap:not([role="button"]) { cursor: default; }
+        .summary { display: grid; grid-template-columns: repeat(auto-fit, minmax(110px, 1fr)); gap: 1px; border-top: 1px solid var(--divider-color); background: var(--divider-color); }
+        .metric { min-width: 0; padding: 10px 12px; background: var(--ha-card-background, var(--card-background-color)); }
+        .metric-label { color: var(--secondary-text-color); font-size: 11px; line-height: 1.2; }
+        .metric-value { margin-top: 3px; color: var(--primary-text-color); font-size: 14px; font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+        .actions { display: flex; border-top: 1px solid var(--divider-color); }
+        .action { flex: 1; border: 0; padding: 11px 12px; color: var(--primary-color); background: transparent; font: inherit; font-size: 13px; font-weight: 600; cursor: pointer; }
+        .action + .action { border-left: 1px solid var(--divider-color); }
+        .status { padding: 7px 12px; color: var(--secondary-text-color); font-size: 12px; text-align: center; border-top: 1px solid var(--divider-color); }
+        .wrap:focus-visible, .action:focus-visible { outline: 2px solid var(--primary-color); outline-offset: -2px; }
       `;
       this.shadowRoot.appendChild(style);
       this._root = document.createElement("div");
       this.shadowRoot.appendChild(this._root);
     }
+    this._render();
   }
 
+  connectedCallback() { this._render(); }
+  disconnectedCallback() { clearTimeout(this._deliveryTimer); }
   set hass(hass) { this._hass = hass; this._render(); }
-  getCardSize() { return 4; }
+  getCardSize() { return 5; }
 
   static getStubConfig() {
     return {
-      tank_level: "sensor.house_tank_tank_level",
-      gallons_remaining: "sensor.house_tank_gallons_remaining",
-      tank_capacity: "sensor.house_tank_tank_capacity",
-      delivery: "binary_sensor.house_tank_delivery_detected",
+      tank_level: "sensor.tank_level",
+      gallons_remaining: "sensor.gallons_remaining",
+      tank_capacity: "sensor.tank_capacity",
+      delivery: "binary_sensor.delivery_detected",
     };
   }
 
   _state(id) { return id ? this._hass?.states?.[id] : undefined; }
   _str(id, fallback = "") { return this._state(id)?.state ?? fallback; }
-  _num(id, fallback = 0) { const value = Number(this._str(id, fallback)); return Number.isFinite(value) ? value : fallback; }
+  _num(id) {
+    const raw = this._state(id)?.state;
+    if (raw == null || String(raw).trim() === "" || raw === "unknown" || raw === "unavailable") return null;
+    const value = Number(raw);
+    return Number.isFinite(value) ? value : null;
+  }
+  _escape(value) { return String(value).replace(/[&<>"']/g, (char) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#039;" }[char])); }
 
   _orientation() {
     if (this._config.orientation) {
@@ -87,30 +107,171 @@ class TankUtilityNGGauge extends HTMLElement {
     const detectedAt = entity.attributes?.detected_at ?? (entity.state === "on" ? entity.last_changed : null);
     if (!detectedAt) return false;
     const changed = new Date(detectedAt).getTime();
-    return Number.isFinite(changed) && (Date.now() - changed) >= 0 && (Date.now() - changed) < 24 * 60 * 60 * 1000;
+    const now = Date.now();
+    const expires = entity.attributes?.expires_at
+      ? new Date(entity.attributes.expires_at).getTime()
+      : changed + 24 * 60 * 60 * 1000;
+    const active = Number.isFinite(changed) && Number.isFinite(expires) && changed <= now && now < expires;
+    if (active && this.isConnected) {
+      this._deliveryTimer = setTimeout(() => this._render(), Math.min(expires - now + 10, 2147483647));
+    }
+    return active;
+  }
+
+  _formatState(entityId) {
+    const entity = this._state(entityId);
+    if (!entity || entity.state == null || entity.state === "unknown" || entity.state === "unavailable") return null;
+    const unit = entity.attributes?.unit_of_measurement;
+    return `${entity.state}${unit ? ` ${unit}` : ""}`;
+  }
+
+  _formatNumber(value, key, fallback) {
+    const configured = this._config[key];
+    const digits = Number.isInteger(configured) && configured >= 0 && configured <= 3
+      ? configured : fallback;
+    return new Intl.NumberFormat(this._hass?.locale?.language || undefined, {
+      maximumFractionDigits: digits,
+    }).format(value);
+  }
+
+  _volumeLabel() {
+    const entity = this._state(this._config.gallons_remaining);
+    const amount = this._num(this._config.gallons_remaining);
+    // Missing or non-numeric readings are unknown; do not display a false zero.
+    if (amount === null || amount < 0) return "—";
+    const unit = this._config.show_volume_unit === false ? "" :
+      " " + (entity?.attributes?.unit_of_measurement || "gal");
+    return this._formatNumber(amount, "volume_decimals", 2) + unit;
+  }
+
+  _refillLabel(entityId) {
+    const raw = this._state(entityId)?.state;
+    if (!raw || raw === "unknown" || raw === "unavailable") return null;
+    const date = new Date(raw);
+    if (!Number.isFinite(date.getTime())) return null;
+    try {
+      return new Intl.DateTimeFormat(this._hass?.locale?.language || undefined, {
+        year: "numeric", month: "short", day: "numeric",
+        timeZone: this._hass?.config?.time_zone,
+      }).format(date);
+    } catch {
+      return new Intl.DateTimeFormat(undefined, {
+        year: "numeric", month: "short", day: "numeric",
+      }).format(date);
+    }
+  }
+
+  _summaryMetrics() {
+    const definitions = [
+      ["average_consumption", "Average use"],
+      ["gas_consumption", "Gas total"],
+      ["energy_consumption", "Energy equivalent"],
+      ["energy_remaining", "Energy remaining"],
+      ["cost", "Cost"],
+      ["tank_temperature", "Tank temperature"],
+      ["estimated_refill_date", "Estimated refill"],
+    ];
+    return definitions
+      .filter(([key]) => this._config[key] && this._state(this._config[key]))
+      .map(([key, label]) => ({ label, value: key === "estimated_refill_date"
+        ? this._refillLabel(this._config[key]) : this._formatState(this._config[key]) }));
+  }
+
+  _showMoreInfo(entityId) {
+    if (!entityId) return;
+    this.dispatchEvent(new CustomEvent("hass-more-info", {
+      bubbles: true,
+      composed: true,
+      detail: { entityId },
+    }));
+  }
+
+  _navigate(path) {
+    if (typeof path !== "string" || !path.startsWith("/") || path.startsWith("//") || path.includes("\\")) return;
+    const url = new URL(path, window.location.origin);
+    if (url.origin !== window.location.origin) return;
+    history.pushState(null, "", url.pathname + url.search + url.hash);
+    window.dispatchEvent(new CustomEvent("location-changed"));
+  }
+
+  _handleAction(action, defaultEntity) {
+    const config = action ?? { action: "more-info" };
+    switch (config.action ?? "more-info") {
+      case "none":
+        return;
+      case "navigate":
+        this._navigate(config.navigation_path);
+        return;
+      case "url":
+        if (typeof config.url_path === "string") {
+          try {
+            const url = new URL(config.url_path, window.location.href);
+            if (url.protocol === "https:" || url.protocol === "http:") {
+              window.open(url.href, "_blank", "noopener,noreferrer");
+            }
+          } catch { /* Ignore an invalid configured URL. */ }
+        }
+        return;
+      case "more-info":
+      default:
+        this._showMoreInfo(config.entity ?? defaultEntity);
+    }
   }
 
   _render() {
+    clearTimeout(this._deliveryTimer);
     if (!this._hass || !this._config || !this._root) return;
-    const percent = Math.max(0, Math.min(100, this._num(this._config.tank_level, 0)));
-    const capacity = this._num(this._config.tank_capacity, 0);
+    const percent = this._num(this._config.tank_level);
+    const hasLevel = percent !== null && percent >= 0 && percent <= 100;
+    const rawCapacity = this._num(this._config.tank_capacity);
+    const capacity = rawCapacity !== null && rawCapacity > 0 ? rawCapacity : null;
     const orientation = this._orientation() === "vertical" ? "vertical" : "horizontal";
-    const tank = this._closestTank(capacity, orientation);
+    const tank = this._closestTank(capacity ?? (orientation === "vertical" ? 120 : 320), orientation);
     const imageUrl = `${ASSET_BASE}/${orientation}/${tank.file}`;
-    const color = this._fillColor(percent);
+    const color = hasLevel ? this._fillColor(percent) : "transparent";
     const regionTop = Math.min(...tank.regions.map((r) => r.y));
     const regionBottom = Math.max(...tank.regions.map((r) => r.y + r.h));
     const regionLeft = Math.min(...tank.regions.map((r) => r.x));
     const regionRight = Math.max(...tank.regions.map((r) => r.x + r.w));
-    const fillY = regionBottom - ((percent / 100) * (regionBottom - regionTop));
+    const fillY = hasLevel ? regionBottom - ((percent / 100) * (regionBottom - regionTop)) : regionBottom;
     const clipRects = tank.regions.map((r) => `<rect x="${r.x}" y="${r.y}" width="${r.w}" height="${r.h}" rx="${r.rx}" ry="${r.ry}"/>`).join("");
     const delivery = this._deliveryFlashActive() ? `<g><rect x="1.5" y="1.5" width="61" height="61" rx="4" fill="none" stroke="#00e676" stroke-width="1.5" opacity="0"><animate attributeName="opacity" values="0;0.95;0" dur="1.2s" repeatCount="indefinite"/></rect><text x="32" y="6.5" text-anchor="middle" font-size="3.4" font-family="sans-serif" font-weight="700" fill="#00e676" opacity="0">DELIVERY<animate attributeName="opacity" values="0;1;0" dur="1.2s" repeatCount="indefinite"/></text></g>` : "";
-    const gallonsState = this._state(this._config.gallons_remaining);
-    const gallons = gallonsState ? `${gallonsState.state}${gallonsState.attributes?.unit_of_measurement ? ` ${gallonsState.attributes.unit_of_measurement}` : ""}` : "—";
-    this._root.innerHTML = `<ha-card><div class="wrap"><svg class="tank" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64" preserveAspectRatio="xMidYMid meet"><defs><clipPath id="tank-fill">${clipRects}</clipPath></defs><g clip-path="url(#tank-fill)"><rect x="${regionLeft}" y="${fillY}" width="${regionRight - regionLeft}" height="${regionBottom - fillY}" fill="${color}" opacity="0.55"/><rect x="${regionLeft}" y="${fillY}" width="${regionRight - regionLeft}" height="0.45" fill="white" opacity="0.35"/></g><image href="${imageUrl}" x="0" y="0" width="64" height="64" preserveAspectRatio="xMidYMid meet"/>${delivery}</svg><div class="label level">${percent.toFixed(0)}%</div><div class="label gallons">${gallons}</div></div></ha-card>`;
+    const gallons = this._volumeLabel();
+    const heading = typeof this._config.title === "string" && this._config.title
+      ? `<div class="heading">${this._escape(this._config.title)}</div>` : "";
+    const stale = this._state(this._config.reading_stale)?.state === "on";
+    const offline = this._state(this._config.api_connected)?.state === "off";
+    const status = !hasLevel ? "Tank reading unavailable" : stale ? "Stale tank reading" :
+      offline ? "Last API poll failed" : capacity === null ? "Tank capacity unavailable" : "";
+    const statusHtml = status ? `<div class="status" role="status">${this._escape(status)}</div>` : "";
+    const fill = hasLevel ? `<g clip-path="url(#tank-fill)"><rect x="${regionLeft}" y="${fillY}" width="${regionRight - regionLeft}" height="${regionBottom - fillY}" fill="${this._escape(color)}" opacity="0.55"/><rect x="${regionLeft}" y="${fillY}" width="${regionRight - regionLeft}" height="0.45" fill="white" opacity="0.35"/></g>` : "";
+    const interactive = this._config.tap_action?.action !== "none";
+    const metrics = this._summaryMetrics();
+    const summary = metrics.length ? `<div class="summary">${metrics.map((metric) => `<div class="metric"><div class="metric-label">${this._escape(metric.label)}</div><div class="metric-value">${this._escape(metric.value ?? "—")}</div></div>`).join("")}</div>` : "";
+    const historyEntity = this._config.history_entity ?? this._config.gas_consumption ?? this._config.energy_consumption ?? this._config.tank_level;
+    const showEnergy = this._config.show_energy_link !== false && Boolean(this._config.gas_consumption || this._config.energy_consumption);
+    const actions = `<div class="actions"><button class="action history-action" type="button">History</button>${showEnergy ? `<button class="action energy-action" type="button">Energy</button>` : ""}</div>`;
+
+    this._root.innerHTML = `<ha-card><div class="wrap" ${interactive ? 'role="button" tabindex="0" aria-label="Tank details"' : ""}>${heading}<div class="label level">${hasLevel ? this._formatNumber(percent, "level_decimals", 1) + "%" : "—"}</div><div class="label gallons">${this._escape(gallons)}</div><svg class="tank" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64" preserveAspectRatio="xMidYMid meet"><defs><clipPath id="tank-fill">${clipRects}</clipPath></defs>${fill}<image href="${imageUrl}" x="0" y="0" width="64" height="64" preserveAspectRatio="xMidYMid meet"/>${delivery}</svg></div>${statusHtml}${summary}${actions}</ha-card>`;
+
+    const wrap = this._root.querySelector(".wrap");
+    if (interactive && wrap) {
+      wrap.addEventListener("click", () => this._handleAction(this._config.tap_action, this._config.tank_level));
+      wrap.addEventListener("keydown", (event) => {
+        if (event.key === "Enter" || event.key === " ") {
+          event.preventDefault();
+          this._handleAction(this._config.tap_action, this._config.tank_level);
+        }
+      });
+    }
+    this._root.querySelector(".history-action")?.addEventListener("click", () => this._showMoreInfo(historyEntity));
+    this._root.querySelector(".energy-action")?.addEventListener("click", () => this._navigate(this._config.energy_dashboard_path ?? "/energy"));
   }
 }
 
-customElements.define(CARD_TAG, TankUtilityNGGauge);
+if (!customElements.get(CARD_TAG)) customElements.define(CARD_TAG, TankUtilityNGGauge);
 window.customCards = window.customCards || [];
-window.customCards.push({ type: CARD_TAG, name: "Tank Utility NG Gauge", description: "Included Tank Utility NG propane gauge with capacity/orientation-aware artwork, fill level, and delivery indication." });
+if (!window.customCards.some((card) => card.type === CARD_TAG)) {
+  window.customCards.push({ type: CARD_TAG, name: "Tank Utility NG Gauge", description: "Included Tank Utility NG propane gauge with capacity/orientation-aware artwork, Energy Dashboard navigation, history access, and optional consumption summaries." });
+}
+

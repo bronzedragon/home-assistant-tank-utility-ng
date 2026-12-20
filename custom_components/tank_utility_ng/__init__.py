@@ -7,7 +7,7 @@ from homeassistant.helpers import issue_registry as ir
 from homeassistant.helpers.typing import ConfigType
 from homeassistant.util import slugify
 
-from .const import DOMAIN, LEGACY_DOMAIN
+from .const import DOMAIN, LEGACY_DOMAIN, API_BACKOFF_DATA_KEY
 from .frontend import async_register_frontend
 
 CONFIG_SCHEMA = cv.config_entry_only_config_schema(DOMAIN)
@@ -26,10 +26,6 @@ async def async_setup(hass: HomeAssistant, config: ConfigType) -> bool:
                 )
             )
     return True
-
-
-async def async_update_options(hass: HomeAssistant, entry):
-    await hass.config_entries.async_reload(entry.entry_id)
 
 
 async def async_create_entity_id_migration_issue(hass: HomeAssistant, entry) -> None:
@@ -71,7 +67,6 @@ async def async_setup_entry(hass: HomeAssistant, entry):
     coordinator = TankUtilityCoordinator(hass, entry, client)
     await coordinator.async_config_entry_first_refresh()
     hass.data.setdefault(DOMAIN, {})[entry.entry_id] = coordinator
-    entry.async_on_unload(entry.add_update_listener(async_update_options))
     await hass.config_entries.async_forward_entry_setups(
         entry, ["sensor", "binary_sensor"]
     )
@@ -85,3 +80,9 @@ async def async_unload_entry(hass: HomeAssistant, entry):
     if unload_ok:
         hass.data.get(DOMAIN, {}).pop(entry.entry_id, None)
     return unload_ok
+
+
+
+async def async_remove_entry(hass: HomeAssistant, entry):
+    """Remove only the runtime cooldown for a deleted configuration entry."""
+    hass.data.get(API_BACKOFF_DATA_KEY, {}).pop(entry.entry_id, None)

@@ -1,11 +1,15 @@
 from __future__ import annotations
 
 import logging
-from datetime import timedelta
+from copy import deepcopy
+from datetime import datetime, timedelta, timezone
 from typing import Any
+
+import aiohttp
 
 from homeassistant.config_entries import ConfigEntry
 from homeassistant.core import HomeAssistant
+from homeassistant.exceptions import ConfigEntryAuthFailed
 from homeassistant.helpers.storage import Store
 from homeassistant.helpers.update_coordinator import DataUpdateCoordinator, UpdateFailed
 
@@ -14,8 +18,11 @@ from .const import (
     CONF_REFILL_GALLON_MIN, CONF_UPDATE_INTERVAL_HOURS, DEFAULT_TEMP_UNIT_MODE,
     DEFAULT_CAPACITY_UNIT_MODE, DEFAULT_REFILL_PERCENT_THRESHOLD,
     DEFAULT_REFILL_GALLON_MIN, DEFAULT_UPDATE_INTERVAL_HOURS, DOMAIN,
-    CONF_DEVICES, GALLONS_PER_LITER,
+    CONF_DEVICES, GALLONS_PER_LITER, API_BACKOFF_DATA_KEY,
 )
+
+from .delivery import account_reading, delivery_active, parse_timestamp
+from .backoff import backoff_for_entry, TransientApiError
 
 _LOGGER = logging.getLogger(__name__)
 STORE_KEY = f"{DOMAIN}_state"
@@ -29,9 +36,13 @@ class TankUtilityCoordinator(DataUpdateCoordinator[dict[str, Any]]):
         self.devices: list[str] = entry.data.get(CONF_DEVICES, [])
         self.store = Store(hass, STORE_VERSION, STORE_KEY)
         self.state: dict[str, Any] = {"last_gallons": {}, "total_used": {}, "_loaded": False}
+        interval = timedelta(hours=int(entry.options.get(CONF_UPDATE_INTERVAL_HOURS, DEFAULT_UPDATE_INTERVAL_HOURS)))
+        self.api_backoff = backoff_for_entry(
+            hass.data.setdefault(API_BACKOFF_DATA_KEY, {}), entry.entry_id, interval.total_seconds()
+        )
         super().__init__(
-            hass=hass, logger=_LOGGER, name=DOMAIN,
-            update_interval=timedelta(hours=int(entry.options.get(CONF_UPDATE_INTERVAL_HOURS, DEFAULT_UPDATE_INTERVAL_HOURS))),
+            hass=hass, logger=_LOGGER, name=DOMAIN, config_entry=entry,
+            update_interval=interval,
         )
 
     def _detect_temp_unit(self, temp: float | None) -> str | None:
@@ -68,6 +79,27 @@ class TankUtilityCoordinator(DataUpdateCoordinator[dict[str, Any]]):
         return cap * GALLONS_PER_LITER if cap >= 600 else cap
 
     async def _async_update_data(self) -> dict[str, Any]:
+        """Honor cooldowns even when a manual refresh is requested."""
+        remaining = self.api_backoff.remaining_seconds
+        if remaining:
+            raise UpdateFailed("Tank Utility API cooldown in progress", retry_after=remaining)
+        try:
+            result = await self._async_poll_data()
+        except TransientApiError as err:
+            delay = self.api_backoff.defer(err.reason, err.retry_after)
+            raise UpdateFailed(str(err), retry_after=delay) from None
+        except (aiohttp.ClientError, TimeoutError):
+            delay = self.api_backoff.defer("connection_error")
+            raise UpdateFailed("Tank Utility connection unavailable", retry_after=delay) from None
+        except ConfigEntryAuthFailed:
+            # Authentication failure is handled by HA's reauthentication flow.
+            self.api_backoff.reset()
+            raise
+        # Only a complete successful refresh resets the failure streak.
+        self.api_backoff.reset()
+        return result
+
+    async def _async_poll_data(self) -> dict[str, Any]:
         if not self.state.get("_loaded"):
             stored = await self.store.async_load()
             if stored:
@@ -76,40 +108,49 @@ class TankUtilityCoordinator(DataUpdateCoordinator[dict[str, Any]]):
         try:
             if not self.devices:
                 self.devices = await self.client.async_list_devices()
-        except Exception as err:
-            raise UpdateFailed(f"Unable to list devices: {err}") from err
+        except (ConfigEntryAuthFailed, TransientApiError, aiohttp.ClientError, TimeoutError):
+            raise
+        except Exception:
+            raise UpdateFailed("Unable to list Tank Utility devices") from None
 
         result = {}
+        # Commit accounting only after every device update succeeds.
+        staged = deepcopy(self.state)
+        now = datetime.now(timezone.utc)
         for dev_id in self.devices:
             try:
                 js = await self.client.async_get_device(dev_id)
-            except Exception as err:
-                raise UpdateFailed(f"Unable to fetch device {dev_id}: {err}") from err
+            except (ConfigEntryAuthFailed, TransientApiError, aiohttp.ClientError, TimeoutError):
+                raise
+            except Exception:
+                raise UpdateFailed("Unable to retrieve Tank Utility device data") from None
             device = js.get("device", js)
             last = device.get("lastReading", {})
             consumption_type = device.get("consumption_type") or {}
             consumption_types = [k for k, v in consumption_type.items() if v] if isinstance(consumption_type, dict) else []
             telemetry = device.get("telemetry") or []
             last_tlm = telemetry[0] if isinstance(telemetry, list) and telemetry else {}
-            level_pct = float(last.get("tank", 0.0))
+            try:
+                level_pct = float(last["tank"])
+            except (KeyError, TypeError, ValueError) as err:
+                raise UpdateFailed(f"Invalid tank level for {dev_id}") from err
             raw_capacity = device.get("capacity")
             capacity = self._normalize_capacity_to_gallons(raw_capacity)
             cap_mode = self.entry.options.get(CONF_CAPACITY_UNIT_MODE, DEFAULT_CAPACITY_UNIT_MODE)
             capacity_unit_detected = cap_mode if cap_mode in ("L", "gal") else ("L" if float(raw_capacity or 0) >= 600 else "gal")
             gallons = capacity * level_pct / 100.0
-            prev_gal = float(self.state["last_gallons"].get(dev_id, gallons))
-            prev_pct = (prev_gal / capacity * 100.0) if capacity else level_pct
-            delta_gal = gallons - prev_gal
-            delta_pct = level_pct - prev_pct
+            timestamp = parse_timestamp(last.get("time_iso"))
             pct_th = float(self.entry.options.get(CONF_REFILL_PERCENT_THRESHOLD, DEFAULT_REFILL_PERCENT_THRESHOLD))
             gal_th = float(self.entry.options.get(CONF_REFILL_GALLON_MIN, DEFAULT_REFILL_GALLON_MIN))
-            refill = (delta_pct >= pct_th) or (delta_gal >= gal_th)
-            consumed = 0.0 if refill else max(prev_gal - gallons, 0.0)
-            total_used = float(self.state["total_used"].get(dev_id, 0.0))
-            if not refill:
-                total_used += consumed
-            self.state["last_gallons"][dev_id] = gallons
-            self.state["total_used"][dev_id] = total_used
+            try:
+                if timestamp is None or timestamp > now:
+                    raise ValueError("Invalid or future reading timestamp")
+                delta_gal, consumed, total_used, delivery = account_reading(
+                    staged, dev_id, timestamp, capacity, level_pct, pct_th, gal_th
+                )
+            except ValueError as err:
+                raise UpdateFailed(f"Invalid reading for {dev_id}: {err}") from err
+            refill = delivery_active(delivery, now)
             temp_raw = last.get("temperature")
             temp_unit = self._detect_temp_unit(temp_raw)
             temp_c = self._normalize_temp_to_c(temp_raw, temp_unit)
@@ -126,8 +167,10 @@ class TankUtilityCoordinator(DataUpdateCoordinator[dict[str, Any]]):
                 "average_consumption": device.get("average_consumption"),
                 "avg_consumption_gpd": device.get("average_consumption"),
                 "estimated_fill_date": device.get("estimated_fill_date"), "last_updated": last.get("time_iso"),
-                "refill_detected": refill, "delta_gal": round(delta_gal, 3),
+                "refill_detected": refill, "last_delivery": delivery, "delta_gal": round(delta_gal, 3),
                 "consumed_gal": round(consumed, 3), "total_used_gal": round(total_used, 3),
+                "total_delivered_gal": round(staged.get("total_delivered_gal", {}).get(dev_id, 0.0), 3),
+                "consumption_intervals": staged.get("consumption_intervals", {}).get(dev_id, []),
                 "battery_warn": bool(device.get("battery_warn")), "battery_crit": bool(device.get("battery_crit")),
                 "battery_level": device.get("battery_level"), "orientation": device.get("orientation"),
                 "consumption_types": consumption_types, "telemetry_rssi": last_tlm.get("rssi"),
@@ -135,5 +178,13 @@ class TankUtilityCoordinator(DataUpdateCoordinator[dict[str, Any]]):
                 "telemetry_time": last_tlm.get("tlm_time"), "telemetry_type": last_tlm.get("type"),
                 "telemetry_time_to_conn": last_tlm.get("time_to_conn"),
             }
-        await self.store.async_save({"last_gallons": self.state["last_gallons"], "total_used": self.state["total_used"]})
+        await self.store.async_save({key: value for key, value in staged.items() if key != "_loaded"})
+        self.state = staged
+        poll_completed = datetime.now(timezone.utc).isoformat()
+        authenticated_at = getattr(self.client, "last_successful_authentication", None)
+        for data in result.values():
+            data["last_successful_poll"] = poll_completed
+            data["last_successful_authentication"] = (
+                authenticated_at.isoformat() if authenticated_at is not None else None
+            )
         return result
