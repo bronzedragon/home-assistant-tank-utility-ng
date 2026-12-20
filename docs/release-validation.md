@@ -1,6 +1,6 @@
 # Tank Utility NG 0.6.4 release validation
 
-This is the release-candidate procedure. The stable version is 0.6.3.
+This procedure records the release-candidate and final stable-version checks.
 Do not merge or publish a stable release until CI and live validation are complete.
 Candidate prereleases may be published after CI succeeds for live testing.
 
@@ -96,3 +96,11 @@ statistics migration review.
 If validation fails, keep the release draft. Reinstall the backed-up stable
 0.6.3 integration code or restore your Home Assistant backup if needed. Do not
 delete the config entry or Recorder statistics as a rollback step.
+
+## 6. Recorded live acceptance (RC1–RC3)
+
+- RC1: initial HAOS migration retained all 20 existing entities and their three cumulative consumption totals, with 12 new entities.
+- RC2: all 32 entities retained, subsequent usage accounting verified, unique tank temperature association confirmed, combined analytics ranges/date selection/Safari refresh passed. Native Energy date selection and chart synchronization passed; pre-upgrade Recorder history accessible and no new statistics repair warnings reported.
+- RC3: HACS installation, obsolete standalone resource removal, automatic resource versioning, revised gauge rendering, readable labels, History/Energy actions, no new duplicate registration errors, and analytics functionality all reported passed by the installation owner.
+- Still observational or not explicitly verified: real delivery detection/persistence/expiry, rolling-rate coverage after sufficient observation, general integration logs beyond the duplicate registration error, options/reauthentication, external temperature override/opt-out in a live browser, and mobile-sized/theme/keyboard checks. Automated regression coverage is not equivalent to these live checks.
+- Do not induce real API faults or simulate a refill against production accounting. Final publication and any deferral of remaining live checks require a conscious release decision.

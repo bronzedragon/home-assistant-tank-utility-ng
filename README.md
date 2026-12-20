@@ -2,8 +2,7 @@
 
 A modern Home Assistant custom integration for Tank Utility propane tank monitors.
 
-> **Development release candidate:** 0.6.4-rc.3 is under validation; RC1 and RC2 were published for testing.
-> The published stable release remains v0.6.3. See
+> **Version 0.6.4:** Consolidates the validated RC1–RC3 changes. See
 > [release validation](docs/release-validation.md) before upgrading a live installation.
 
 ## Features
@@ -38,8 +37,8 @@ The integration serves and registers both bundled Lovelace cards automatically w
 
 For YAML-managed resources, manage these modules yourself and update the version parameter when upgrading:
 
-- `/tank_utility_ng/frontend/tank-utility-ng-gauge.js?v=0.6.4-rc.3`
-- `/tank_utility_ng/frontend/tank-utility-ng-analytics.js?v=0.6.4-rc.3`
+- `/tank_utility_ng/frontend/tank-utility-ng-gauge.js?v=0.6.4`
+- `/tank_utility_ng/frontend/tank-utility-ng-analytics.js?v=0.6.4`
 
 Replace the version parameter with the actual installed version.
 
@@ -56,7 +55,7 @@ All three cumulative consumption views represent the same estimated propane usag
 - **Energy Consumption** — kWh propane-energy equivalent, total increasing; useful for comparisons, but do not add it as a separate electrical consumption source if Gas Consumption already represents that propane use.
 
 Energy Remaining is a fuel inventory estimate, not a cumulative consumption meter.
-This candidate retains the existing sensor unique IDs, device classes, state classes,
+Version 0.6.4 retains the existing sensor unique IDs, device classes, state classes,
 units, and conversion factors to avoid disturbing Recorder statistics.
 
 ## Included Lovelace card
@@ -354,8 +353,7 @@ For normal use, HACS is the recommended installation and update method.
 GitHub releases use tags matching the integration version in `manifest.json`.
 Release candidates have prerelease tags such as `v0.6.4-rc.3` and are explicitly
 marked non-production ready when published. Enable prereleases for Tank
-Utility NG in HACS to test them; the stable release remains v0.6.3 until live
-acceptance is complete. The original consolidation branch name is retained
+Utility NG in HACS to test them; stable publication follows release validation. The original consolidation branch name is retained
 for the existing PR; released tags are never moved.
 
 ## Support

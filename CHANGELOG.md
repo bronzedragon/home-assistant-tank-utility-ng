@@ -1,5 +1,16 @@
 # Changelog
 
+## 0.6.4 — stable release preparation
+
+Consolidates RC1–RC3 without additional runtime logic changes. Initial HAOS
+migration, ongoing consumption accounting, Recorder history, combined analytics,
+native Energy date selection, and all eight RC3 frontend acceptance checks
+passed on the user's installation. Actual delivery and long-duration rolling
+rate validation remain observational; no past delivery history is fabricated.
+Automatic gauge placement in the native Energy Gas tab is deferred to a separate
+experimental milestone. Stable publication requires final version CI and release
+approval.
+
 ## 0.6.4-rc.3 — frontend upgrade and gauge readability
 
 - Version both bundled resource URLs with the installed manifest version.
