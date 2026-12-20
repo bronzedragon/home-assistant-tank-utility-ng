@@ -1,5 +1,14 @@
 # Changelog
 
+## 0.7.0-a.1 — experimental native Energy Gas integration
+
+- Opt-in per integration entry; disabled by default. Restart and browser reload required.
+- Read-only authenticated tank card discovery using exact registry identities and entity read permissions.
+- Automatically match configured Gas source statistic IDs and add one current-level gauge per tank.
+- Optional history uses the native Energy date selector without creating a second selector.
+- Preserve native cards, preferences and Recorder data; fail closed on unsupported frontend or discovery failure.
+- Initial compatibility target: frontend 20261125.5. The strategy adapter is private and experimental; real HAOS/Safari testing remains required.
+
 ## 0.6.4 — stable release preparation
 
 Consolidates RC1–RC3 without additional runtime logic changes. Initial HAOS

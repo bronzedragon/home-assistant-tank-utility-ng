@@ -2,7 +2,7 @@
 
 A modern Home Assistant custom integration for Tank Utility propane tank monitors.
 
-> **Version 0.6.4:** Consolidates the validated RC1–RC3 changes. See
+> **Experimental development version 0.7.0-a.1:** Native Energy Gas enhancement; stable v0.6.4 remains the production baseline. See
 > [release validation](docs/release-validation.md) before upgrading a live installation.
 
 ## Features
@@ -23,6 +23,19 @@ A modern Home Assistant custom integration for Tank Utility propane tank monitor
 - HACS-managed installation and updates
 - **Included `tank-utility-ng-analytics` card** with aligned daily history, selectable ranges, delivery markers, automatically matched tank temperature (with external sensor override) and native Energy date-selector mode
 - **Included `tank-utility-ng-gauge` Lovelace card** with capacity/orientation-aware tank artwork, static fill level, gauge colors, and delivery highlighting
+
+## Experimental native Energy → Gas (0.7.0-a.1)
+
+This alpha is opt-in and limited to the reviewed Home Assistant frontend build `20261125.5`. It adds a current-level gauge for each enabled Tank Utility NG tank whose actual cumulative gas/energy/propane statistic is configured as a **Gas** source. It does not add gas sources, modify energy preferences, alter statistics, or patch Home Assistant files. The native Gas view strategy is extended at runtime through a version-gated adapter; this is not an official Energy card extension API.
+
+1. Back up Home Assistant and install the alpha.
+2. Ensure the Tank Utility NG gas-consumption sensor is already selected under Settings → Dashboards → Energy → Gas.
+3. Open the Tank Utility NG integration options and enable **Experimental: automatically show tank gauges on Energy → Gas**. Optionally enable native history as well.
+4. Restart Home Assistant and fully reload the browser. Open Energy → Gas. If the page loaded before the experimental module, navigate away and back after reloading.
+
+The current-level gauge is intentionally independent of the selected historical date. Optional analytics shares the native Energy date selector. Multiple tanks are matched by exact statistic IDs and registry identity, not name prefixes. Nonmatching, disabled, missing or unreadable tanks are skipped. A failed or unsupported adapter leaves the original Gas view unchanged; browser console warnings indicate incompatibility.
+
+To disable, turn off the experimental options, restart and reload the browser. The ordinary bundled manual cards remain available. Other frontend versions are intentionally not enabled until tested. No live alpha verification is claimed yet.
 
 ## HACS installation
 
