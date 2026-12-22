@@ -1,5 +1,15 @@
 # Changelog
 
+## 0.7.0-a.2 — reviewed frontend compatibility
+
+- Add Home Assistant frontend 20261125.7 to the exact allowlist, retaining 20261125.5.
+- The seven relevant upstream files (Gas and dashboard strategies, panel, strategy loader, energy data, card visibility and card creation) are byte-identical between these builds.
+- Report the detected version when unsupported, distinguish invalid discovery and unmatched sources, and log successful view preparation (not a rendering claim).
+- Regression tests cover both reviewed versions, unreviewed patch builds, and the reported mixed-prefix single-tank configuration with analytics disabled.
+- Alpha 1 live diagnostics confirmed strategy installation, tank discovery, source matching and required states; placement was stopped by the version guard.
+- No backend accounting, entity metadata or Energy preference changes. Live gauge placement and duplication checks remain pending.
+
+
 ## 0.7.0-a.1 — experimental native Energy Gas integration
 
 - Opt-in per integration entry; disabled by default. Restart and browser reload required.

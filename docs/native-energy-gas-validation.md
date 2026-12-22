@@ -1,6 +1,6 @@
 # Native Energy Gas alpha validation
 
-Production baseline: v0.6.4. Alpha branch only. The adapter targets frontend 20261125.5 as reviewed in the upstream tag:
+Production baseline: v0.6.4. Alpha branch only. The adapter targets explicitly reviewed frontend builds 20261125.5 and 20261125.7. The relevant Gas strategy, Energy dashboard strategy, Energy panel, strategy loader, energy data, card visibility and card creation files are byte-identical across the two upstream tags. Initial reference:
 - https://github.com/home-assistant/frontend/blob/20261125.5/src/panels/energy/strategies/gas-view-strategy.ts
 - https://github.com/home-assistant/frontend/blob/20261125.5/src/panels/energy/strategies/energy-dashboard-strategy.ts
 - https://github.com/home-assistant/core/blob/2026.1.0/homeassistant/components/frontend/__init__.py
@@ -26,3 +26,11 @@ Native placement is not a supported public Energy extension hook. The alpha wrap
 Failure/rollback: disable the experimental options, restart and reload. If needed reinstall stable v0.6.4 via HACS; do not delete the config entry or Recorder data.
 
 CI tests simulate discovery and strategy results, not a real frontend. Publication of an alpha does not imply acceptance.
+
+## Alpha 1 live diagnosis / Alpha 2 retest
+
+On HA Core 2026.12.3 with frontend 20261125.7, the module was loaded, the Gas strategy wrapped, one tank discovered, the configured gas source matched, and all three required states were present. Alpha 1 returned the original view because its allowlist contained only 20261125.5. No new frontend error was reported other than the expected incompatibility warning.
+
+Alpha 2 adds only the reviewed 20261125.7 build; other patch versions still fail closed. Source comparison reference: https://github.com/home-assistant/frontend/compare/20261125.5...20261125.7
+
+Retest with gauge option enabled and optional analytics off. Verify the installed module URL ends in ?v=0.7.0-a.2, no unsupported-version warning appears, and exactly one gauge is actually rendered in Energy → Gas. The informational message about view preparation confirms config generation only, not DOM rendering. Navigate away/back, change the historical range, and refresh; verify gauge remains unique and current. Then test optional history independently. Do not change Energy sources or recreate the integration.

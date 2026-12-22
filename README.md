@@ -2,7 +2,7 @@
 
 A modern Home Assistant custom integration for Tank Utility propane tank monitors.
 
-> **Experimental development version 0.7.0-a.1:** Native Energy Gas enhancement; stable v0.6.4 remains the production baseline. See
+> **Experimental development version 0.7.0-a.2:** Native Energy Gas enhancement; stable v0.6.4 remains the production baseline. See
 > [release validation](docs/release-validation.md) before upgrading a live installation.
 
 ## Features
@@ -24,9 +24,9 @@ A modern Home Assistant custom integration for Tank Utility propane tank monitor
 - **Included `tank-utility-ng-analytics` card** with aligned daily history, selectable ranges, delivery markers, automatically matched tank temperature (with external sensor override) and native Energy date-selector mode
 - **Included `tank-utility-ng-gauge` Lovelace card** with capacity/orientation-aware tank artwork, static fill level, gauge colors, and delivery highlighting
 
-## Experimental native Energy → Gas (0.7.0-a.1)
+## Experimental native Energy → Gas (0.7.0-a.2)
 
-This alpha is opt-in and limited to the reviewed Home Assistant frontend build `20261125.5`. It adds a current-level gauge for each enabled Tank Utility NG tank whose actual cumulative gas/energy/propane statistic is configured as a **Gas** source. It does not add gas sources, modify energy preferences, alter statistics, or patch Home Assistant files. The native Gas view strategy is extended at runtime through a version-gated adapter; this is not an official Energy card extension API.
+This alpha is opt-in and limited to the explicitly reviewed Home Assistant frontend builds `20261125.5` and `20261125.7`. It adds a current-level gauge for each enabled Tank Utility NG tank whose actual cumulative gas/energy/propane statistic is configured as a **Gas** source. It does not add gas sources, modify energy preferences, alter statistics, or patch Home Assistant files. The native Gas view strategy is extended at runtime through a version-gated adapter; this is not an official Energy card extension API.
 
 1. Back up Home Assistant and install the alpha.
 2. Ensure the Tank Utility NG gas-consumption sensor is already selected under Settings → Dashboards → Energy → Gas.
@@ -35,7 +35,7 @@ This alpha is opt-in and limited to the reviewed Home Assistant frontend build `
 
 The current-level gauge is intentionally independent of the selected historical date. Optional analytics shares the native Energy date selector. Multiple tanks are matched by exact statistic IDs and registry identity, not name prefixes. Nonmatching, disabled, missing or unreadable tanks are skipped. A failed or unsupported adapter leaves the original Gas view unchanged; browser console warnings indicate incompatibility.
 
-To disable, turn off the experimental options, restart and reload the browser. The ordinary bundled manual cards remain available. Other frontend versions are intentionally not enabled until tested. No live alpha verification is claimed yet.
+To disable, turn off the experimental options, restart and reload the browser. The ordinary bundled manual cards remain available. Other frontend builds are intentionally not enabled until reviewed. Alpha 1 live discovery and strategy installation passed on Core 2026.12.3 / frontend 20261125.7, but gauge placement was blocked by the old allowlist. Alpha 2 adds that reviewed build; actual rendering remains to be verified.
 
 ## HACS installation
 

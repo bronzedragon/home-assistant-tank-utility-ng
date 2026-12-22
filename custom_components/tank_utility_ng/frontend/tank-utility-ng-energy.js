@@ -1,5 +1,7 @@
 /* Experimental native Gas strategy extension. No core or preference writes. */
-export const SUPPORTED_FRONTEND = "20261125.5";
+// Exact upstream source comparison: Gas strategy, dashboard strategy, panel,
+// strategy loader, energy data, card visibility and card creation are identical.
+export const SUPPORTED_FRONTENDS = Object.freeze(["20261125.5", "20261125.7"]);
 export const ENERGY_COLLECTION = "energy_dashboard";
 const STRATEGY = "gas-view-strategy";
 const GAUGE = "tank-utility-ng-gauge";
@@ -14,6 +16,7 @@ const SENSOR_KEYS = [
 const BINARY_KEYS = ["delivery", "reading_stale", "api_connected"];
 const REQUIRED = ["tank_level", "gallons_remaining", "tank_capacity"];
 const WARNED = new Set();
+const REPORTED = new Set();
 
 function warnOnce(reason) {
   if (!WARNED.has(reason)) {
@@ -130,21 +133,43 @@ export async function enhanceNativeGas(view, config, hass, loadCards = loadBundl
     return view;
   }
   try {
-    return await deadline((async () => {
+    const result = await deadline((async () => {
       const info = await hass.callWS({ type: "frontend/get_version" });
-      if (info?.version !== SUPPORTED_FRONTEND) {
-        warnOnce("unsupported Home Assistant frontend version");
+      if (!SUPPORTED_FRONTENDS.includes(info?.version)) {
+        const detected = typeof info?.version === "string" && /^\d{8}\.\d+$/.test(info.version)
+          ? info.version : "unknown";
+        warnOnce("unsupported Home Assistant frontend version " + detected +
+          " (reviewed: " + SUPPORTED_FRONTENDS.join(", ") + ")");
         return view;
       }
       const discovery = await hass.callWS({ type: "tank_utility_ng/energy_cards" });
-      if (discovery?.schema !== 1 || !discovery.tanks?.length) return view;
+      if (discovery?.schema !== 1 || !Array.isArray(discovery.tanks)) {
+        warnOnce("unrecognized tank discovery response");
+        return view;
+      }
+      if (!discovery.tanks.length) {
+        // Normal when the option is disabled, or no readable tank is available.
+        return view;
+      }
       const prefs = await hass.callWS({ type: "energy/get_prefs" });
       const next = appendTankCards(view, discovery, prefs, hass.states);
-      if (next === view) return view;
+      if (next === view) {
+        warnOnce("no readable discovered tank matches a configured Gas source");
+        return view;
+      }
       const addedAnalytics = next.sections[0].cards.some(card => card.type === "custom:" + ANALYTICS);
       await loadCards(addedAnalytics);
       return next;
     })(), 3000);
+    if (result !== view) {
+      const count = result.sections[0].cards.filter(card => card.type === "custom:" + GAUGE).length;
+      const message = "native Gas view prepared with " + count + " tank gauge(s)";
+      if (!REPORTED.has(message)) {
+        REPORTED.add(message);
+        console.info("[Tank Utility NG] " + message);
+      }
+    }
+    return result;
   } catch {
     warnOnce("discovery or bundled card loading failed");
     return view;

@@ -14,7 +14,7 @@ const harness=(overrides={})=>{
   const calls=[];
   const hass={panelUrl:"energy",states,callWS:async msg=>{
     calls.push(msg.type);
-    if(msg.type==="frontend/get_version")return {version:m.SUPPORTED_FRONTEND};
+    if(msg.type==="frontend/get_version")return {version:m.SUPPORTED_FRONTENDS[0]};
     if(msg.type==="tank_utility_ng/energy_cards")return discovery;
     if(msg.type==="energy/get_prefs")return prefs;
     throw Error("unexpected command");
@@ -87,4 +87,70 @@ test("wrapper is idempotent and native failures are not swallowed",async()=>{
   class Broken{static async generate(){throw Error("native");}}
   assert.equal(m.installGasStrategy(Broken),true);
   await assert.rejects(Broken.generate(cfg,hass),/native/);
+});
+
+test("both explicitly reviewed frontend builds allow native placement",async()=>{
+  assert.deepEqual(m.SUPPORTED_FRONTENDS,["20261125.5","20261125.7"]);
+  for(const version of m.SUPPORTED_FRONTENDS){
+    const v=native();
+    const {hass}=harness({callWS:async msg=>{
+      if(msg.type==="frontend/get_version")return {version};
+      if(msg.type==="tank_utility_ng/energy_cards")return discovery;
+      if(msg.type==="energy/get_prefs")return prefs;
+      throw Error("unexpected command");
+    }});
+    let loaded=0;
+    const next=await m.enhanceNativeGas(v,cfg,hass,async()=>{loaded++;});
+    assert.notEqual(next,v);
+    assert.equal(next.sections[0].cards.filter(c=>c.type==="custom:tank-utility-ng-gauge").length,1);
+    assert.equal(loaded,1);
+  }
+});
+
+test("unreviewed patch builds fail closed before discovery or module loading",async()=>{
+  for(const version of ["20261125.6","20261125.8","20261201.0",undefined]){
+    const v=native(), calls=[];
+    const {hass}=harness({callWS:async msg=>{
+      calls.push(msg.type);
+      return {version};
+    }});
+    assert.equal(await m.enhanceNativeGas(v,cfg,hass,async()=>assert.fail()),v);
+    assert.deepEqual(calls,["frontend/get_version"]);
+  }
+});
+
+test("reported HA 2026.12.3 configuration with mixed entity prefixes and gauges only",async()=>{
+  const gauge={
+    tank_level:"sensor.house_tank_tank_level",
+    gallons_remaining:"sensor.house_tank_gallons_remaining",
+    tank_capacity:"sensor.house_tank_tank_capacity",
+    gas_consumption:"sensor.house_tank_gas_consumption",
+    orientation:"sensor.yard_west_house_tank_tank_orientation",
+    delivery:"binary_sensor.house_tank_delivery_detected",
+    title:"House Tank — current tank level",
+  };
+  const actualDiscovery={schema:1,tanks:[{gauge,source_ids:[gauge.gas_consumption],analytics:null}]};
+  const actualPrefs={energy_sources:[{type:"gas",stat_energy_from:gauge.gas_consumption}]};
+  const actualStates=Object.fromEntries(Object.values(gauge).filter(id=>/^(sensor|binary_sensor)\./.test(id)).map(id=>[id,{state:"1"}]));
+  const {hass}=harness({states:actualStates,callWS:async msg=>{
+    if(msg.type==="frontend/get_version")return {version:"20261125.7"};
+    if(msg.type==="tank_utility_ng/energy_cards")return actualDiscovery;
+    if(msg.type==="energy/get_prefs")return actualPrefs;
+    throw Error("unexpected command");
+  }});
+  const next=await m.enhanceNativeGas(native(),cfg,hass,async analytics=>assert.equal(analytics,false));
+  const cards=next.sections[0].cards;
+  assert.equal(cards.filter(c=>c.type==="custom:tank-utility-ng-gauge").length,1);
+  assert.equal(cards.filter(c=>c.type==="custom:tank-utility-ng-analytics").length,0);
+  assert.equal(cards[1].orientation,gauge.orientation);
+  assert.equal(cards[1].delivery,gauge.delivery);
+  assert.equal(cards[1].tank_level,gauge.tank_level);
+});
+
+test("no compatible tank leaves native view unchanged and does not load cards",async()=>{
+  for(const reply of [{schema:1,tanks:[]},{schema:2,tanks:[]},null]){
+    const v=native();
+    const {hass}=harness({callWS:async msg=>msg.type==="frontend/get_version"?{version:"20261125.7"}:reply});
+    assert.equal(await m.enhanceNativeGas(v,cfg,hass,async()=>assert.fail()),v);
+  }
 });
