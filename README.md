@@ -2,7 +2,7 @@
 
 A modern Home Assistant custom integration for Tank Utility propane tank monitors.
 
-> **Experimental development version 0.7.0-a.3:** Native Energy Gas enhancement; stable v0.6.4 remains the production baseline. See
+> **Experimental development version 0.7.0-a.4:** Native Energy Gas enhancement; stable v0.6.4 remains the production baseline. See
 > [release validation](docs/release-validation.md) before upgrading a live installation.
 
 ## Features
@@ -24,7 +24,7 @@ A modern Home Assistant custom integration for Tank Utility propane tank monitor
 - **Included `tank-utility-ng-analytics` card** with aligned daily history, selectable ranges, delivery markers, automatically matched tank temperature (with external sensor override) and native Energy date-selector mode
 - **Included `tank-utility-ng-gauge` Lovelace card** with capacity/orientation-aware tank artwork, static fill level, gauge colors, and delivery highlighting
 
-## Experimental native Energy → Gas (0.7.0-a.3)
+## Experimental native Energy → Gas (0.7.0-a.4)
 
 This alpha is opt-in and limited to the explicitly reviewed Home Assistant frontend builds `20261125.5` and `20261125.7`. It adds a current-level gauge for each enabled Tank Utility NG tank whose actual cumulative gas/energy/propane statistic is configured as a **Gas** source. It does not add gas sources, modify energy preferences, alter statistics, or patch Home Assistant files. The native Gas view strategy is extended at runtime through a version-gated adapter; this is not an official Energy card extension API.
 
@@ -108,8 +108,11 @@ gas_consumption: sensor.house_tank_gas_consumption
 energy_consumption: sensor.house_tank_energy_consumption
 energy_remaining: sensor.house_tank_energy_remaining
 tank_temperature: sensor.house_tank_tank_temperature
+last_delivery: sensor.yard_west_house_tank_last_delivery
 estimated_refill_date: sensor.house_tank_estimated_refill_date
 ```
+
+The optional `last_delivery` timestamp entity displays **Last filled** in the Home Assistant timezone. Native Gas gauges discover it automatically. Existing manual cards with `delivery` configured also display the stored `detected_at` attribute when no explicit `last_delivery` is configured, including after the delivery indicator expires. No recorded timestamp shows `Not recorded`; missing or unavailable explicit entities and invalid timestamps show `Unavailable`. This is the reading date when the delivery was detected, not necessarily the actual truck arrival date. No historical dates are inferred or backfilled.
 
 The gauge opens native more-info on a tank tap or keyboard activation; History
 uses the configured history entity, gas total, energy total, or tank level.

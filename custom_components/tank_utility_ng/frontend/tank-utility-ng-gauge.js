@@ -145,7 +145,10 @@ class TankUtilityNGGauge extends HTMLElement {
   }
 
   _refillLabel(entityId) {
-    const raw = this._state(entityId)?.state;
+    return this._dateLabel(this._state(entityId)?.state);
+  }
+
+  _dateLabel(raw) {
     if (!raw || raw === "unknown" || raw === "unavailable") return null;
     const date = new Date(raw);
     if (!Number.isFinite(date.getTime())) return null;
@@ -161,6 +164,21 @@ class TankUtilityNGGauge extends HTMLElement {
     }
   }
 
+  _lastFilledLabel() {
+    // The persistent timestamp is authoritative. For existing manual cards
+    // without it, use only the stored detection timestamp of their delivery
+    // binary sensor, never its last_changed or the current tank level.
+    const entity = this._state(this._config.last_delivery || this._config.delivery);
+    if (!entity || entity.state === "unavailable") return "Unavailable";
+    const raw = this._config.last_delivery ? entity.state : entity.attributes?.detected_at;
+    if (raw == null || raw === "" || raw === "unknown") return "Not recorded";
+    if (typeof raw !== "string" ||
+        !/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(?:\.\d+)?(?:Z|[+-]\d{2}:\d{2})$/.test(raw)) return "Unavailable";
+    const timestamp = Date.parse(raw);
+    if (!Number.isFinite(timestamp) || timestamp > Date.now()) return "Unavailable";
+    return this._dateLabel(raw) ?? "Unavailable";
+  }
+
   _summaryMetrics() {
     const definitions = [
       ["average_consumption", "Average use"],
@@ -171,10 +189,16 @@ class TankUtilityNGGauge extends HTMLElement {
       ["tank_temperature", "Tank temperature"],
       ["estimated_refill_date", "Estimated refill"],
     ];
-    return definitions
+    const metrics = definitions
       .filter(([key]) => this._config[key] && this._state(this._config[key]))
       .map(([key, label]) => ({ label, value: key === "estimated_refill_date"
         ? this._refillLabel(this._config[key]) : this._formatState(this._config[key]) }));
+    if (this._config.last_delivery || this._config.delivery) {
+      const refillIndex = metrics.findIndex(metric => metric.label === "Estimated refill");
+      metrics.splice(refillIndex < 0 ? metrics.length : refillIndex, 0,
+        { label: "Last filled", value: this._lastFilledLabel() });
+    }
+    return metrics;
   }
 
   _showMoreInfo(entityId) {

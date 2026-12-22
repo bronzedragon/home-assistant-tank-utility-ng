@@ -25,6 +25,7 @@ _SENSOR_KEYS = {
     "average_consumption": "avg_consumption_gpd",
     "tank_temperature": "temperature_c",
     "estimated_refill_date": "estimated_fill_date",
+    "last_delivery": "last_delivery",
     "gas_consumption": "gas_consumed_ft3_total",
     "energy_consumption": "energy_consumed_kwh_total",
     "energy_remaining": "energy_remaining_kwh",

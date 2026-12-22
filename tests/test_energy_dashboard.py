@@ -28,7 +28,7 @@ with patch.dict(sys.modules, {
                             CONF_NATIVE_ENERGY_GAS="native_energy_gas",
                             CONF_NATIVE_ENERGY_ANALYTICS="native_energy_analytics"),
     package + ".frontend": stub(package + ".frontend", FRONTEND_URL="/tank_utility_ng/frontend",
-                                _installed_version=lambda: "0.7.0-a.3"),
+                                _installed_version=lambda: "0.7.0-a.4"),
     "homeassistant": stub("homeassistant"),
     "homeassistant.auth": stub("homeassistant.auth"),
     "homeassistant.auth.permissions": stub("homeassistant.auth.permissions"),
@@ -61,6 +61,7 @@ def entities(short="monitor", device="dev", prefix="renamed"):
         entity(short, "propane_consumed_gal_total", f"sensor.{prefix}_used", device),
         entity(short, "propane_delivered_gal_total", f"sensor.{prefix}_delivered", device),
         entity(short, "temperature_c", f"sensor.{prefix}_temperature", device),
+        entity(short, "last_delivery", f"sensor.{prefix}_last_delivery", device),
         entity(short, "delivery_detected", f"binary_sensor.{prefix}_delivery", device, "binary_sensor"),
     ]
 
@@ -77,6 +78,7 @@ class DiscoveryTests(unittest.TestCase):
         tank, = self.build()
         self.assertEqual(tank["gauge"]["tank_level"], "sensor.renamed_level")
         self.assertEqual(tank["gauge"]["delivery"], "binary_sensor.renamed_delivery")
+        self.assertEqual(tank["gauge"]["last_delivery"], "sensor.renamed_last_delivery")
         self.assertIn("sensor.renamed_gas", tank["source_ids"])
         self.assertIn("sensor.renamed_kwh", tank["source_ids"])
         self.assertEqual(tank["analytics"]["consumption"], "sensor.renamed_used")
@@ -91,6 +93,7 @@ class DiscoveryTests(unittest.TestCase):
         self.assertEqual(len(tanks), 2)
         self.assertEqual(tanks[1]["gauge"]["tank_level"], "sensor.other_level")
         self.assertNotIn("sensor.renamed_gas", tanks[1]["source_ids"])
+        self.assertEqual(tanks[1]["gauge"]["last_delivery"], "sensor.other_last_delivery")
 
     def test_permissions_and_missing_entities(self):
         self.assertEqual(self.build(readable=lambda id: not id.endswith("_remaining")), [])
@@ -99,6 +102,8 @@ class DiscoveryTests(unittest.TestCase):
         self.assertIs(tank["analytics"]["outdoor_temperature"], False)
         tank, = self.build(analytics=False)
         self.assertIsNone(tank["analytics"])
+        tank, = self.build(readable=lambda id: not id.endswith("_last_delivery"))
+        self.assertNotIn("last_delivery", tank["gauge"])
 
     def test_wrong_device_or_ambiguous_identity_is_not_used(self):
         records = entities()
@@ -126,12 +131,12 @@ class RegistrationTests(unittest.IsolatedAsyncioTestCase):
             hass = SimpleNamespace(
                 config_entries=SimpleNamespace(async_entries=lambda _: [
                     SimpleNamespace(options={"native_energy_gas": enabled})]),
-                async_add_executor_job=AsyncMock(return_value="0.7.0-a.3"),
+                async_add_executor_job=AsyncMock(return_value="0.7.0-a.4"),
             )
             await energy.async_setup_energy_dashboard(hass)
             if enabled:
                 frontend.add_extra_js_url.assert_called_once_with(
-                    hass, "/tank_utility_ng/frontend/tank-utility-ng-energy.js?v=0.7.0-a.3")
+                    hass, "/tank_utility_ng/frontend/tank-utility-ng-energy.js?v=0.7.0-a.4")
             else:
                 frontend.add_extra_js_url.assert_not_called()
 

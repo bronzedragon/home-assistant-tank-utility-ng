@@ -1,5 +1,14 @@
 # Changelog
 
+## 0.7.0-a.4 — last filled date
+
+- Show the persistent Last Delivery timestamp as Last filled on the native and standalone gauge.
+- Discover the timestamp through the existing exact registry identity and permission checks.
+- Older manual gauge configurations use the persistent delivery detected_at attribute, not binary state transitions.
+- Show Not recorded or Unavailable for missing history and invalid/unavailable readings; no fabricated refill dates.
+- Format the date in the Home Assistant timezone and retain the existing estimated refill date separately.
+- No new entity or accounting changes; alpha 3 native placement and history logic preserved.
+
 ## 0.7.0-a.3 — native Gas history rendering
 
 - Generate built-in statistics-graph cards directly in the Gas view, without nested custom analytics or Lovelace card helpers.

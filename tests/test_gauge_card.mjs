@@ -130,3 +130,45 @@ test("loading the bundled gauge module twice preserves the first registration",a
   assert.equal(Gauge,original);
   assert.equal(window.customCards.filter(c=>c.type==="tank-utility-ng-gauge").length,1);
 });
+
+test("last filled uses persistent timestamp and Home Assistant timezone",()=>{
+  const card=make();
+  card.setConfig({...config,last_delivery:"sensor.last_delivery",estimated_refill_date:"sensor.refill"});
+  card.hass={...states("61","195",{
+    "sensor.last_delivery":{state:"2025-12-15T01:30:00+00:00"},
+    "sensor.refill":{state:"2027-03-08T12:00:00Z"},
+    "binary_sensor.delivery":{state:"off",attributes:{detected_at:"2025-12-10T00:00:00Z"}},
+  }),locale:{language:"en-US"},config:{time_zone:"America/New_York"}};
+  assert.match(card._root.innerHTML,/Last filled<\/div><div class="metric-value">Dec 14, 2025/);
+  assert.match(card._root.innerHTML,/Estimated refill<\/div><div class="metric-value">Mar 8, 2027/);
+  assert.doesNotMatch(card._root.innerHTML,/>DELIVERY<animate/);
+});
+
+test("old manual cards use persisted detection timestamp after delivery expires",()=>{
+  const card=make();
+  card.hass={...states("61","195",{
+    "binary_sensor.delivery":{state:"off",last_changed:"2025-12-18T12:00:00Z",
+      attributes:{detected_at:"2025-12-15T12:00:00Z",expires_at:"2025-12-16T12:00:00Z"}},
+  }),locale:{language:"en-US"},config:{time_zone:"America/New_York"}};
+  assert.match(card._root.innerHTML,/Last filled<\/div><div class="metric-value">Dec 15, 2025/);
+  assert.doesNotMatch(card._root.innerHTML,/>DELIVERY<animate/);
+});
+
+test("last filled does not infer historical deliveries from binary state changes",()=>{
+  const card=make();
+  card.hass=states("61","195",{"binary_sensor.delivery":{state:"off",last_changed:"2025-12-18T12:00:00Z"}});
+  assert.match(card._root.innerHTML,/Last filled<\/div><div class="metric-value">Not recorded/);
+  card.setConfig({...config,last_delivery:"sensor.last_delivery"});
+  for(const state of ["unknown","unavailable","not a date","2099-01-01T00:00:00Z"]){
+    card.hass=states("61","195",{
+      "sensor.last_delivery":{state},
+      "binary_sensor.delivery":{state:"off",attributes:{detected_at:"2025-12-15T12:00:00Z"}},
+    });
+    assert.match(card._root.innerHTML,new RegExp('Last filled</div><div class="metric-value">'+(state==="unknown"?"Not recorded":"Unavailable")));
+  }
+  card.hass=states();
+  assert.match(card._root.innerHTML,/Last filled<\/div><div class="metric-value">Unavailable/);
+  const minimal={...config};delete minimal.delivery;
+  card.setConfig(minimal);
+  assert.doesNotMatch(card._root.innerHTML,/Last filled/);
+});

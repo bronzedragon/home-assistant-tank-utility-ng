@@ -9,7 +9,7 @@ const WRAPPED = Symbol.for("tank_utility_ng.native_gas.v1");
 const entityId = (value) => typeof value === "string" && /^(sensor|binary_sensor)\.[a-z0-9_]+$/.test(value);
 const SENSOR_KEYS = [
   "tank_level", "gallons_remaining", "tank_capacity", "orientation",
-  "average_consumption", "tank_temperature", "estimated_refill_date",
+  "average_consumption", "tank_temperature", "estimated_refill_date", "last_delivery",
   "gas_consumption", "energy_consumption", "energy_remaining",
 ];
 const BINARY_KEYS = ["delivery", "reading_stale", "api_connected"];

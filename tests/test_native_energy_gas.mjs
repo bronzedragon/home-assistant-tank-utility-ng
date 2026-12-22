@@ -202,3 +202,12 @@ test("multiple tanks get separate history headings and charts",()=>{
   assert.equal(cards.filter(c=>c.type==="statistics-graph").length,6);
   assert.equal(cards.filter(c=>c.type==="custom:tank-utility-ng-gauge").length,2);
 });
+
+test("native gauge forwards only its readable last delivery timestamp",()=>{
+  const delivery="sensor.yard_west_house_tank_last_delivery";
+  const d={schema:1,tanks:[{...a,gauge:{...a.gauge,last_delivery:delivery}}]};
+  const read=m.appendTankCards(native(),d,prefs,{...states,[delivery]:{state:"unknown"}});
+  assert.equal(read.sections[0].cards[1].last_delivery,delivery);
+  const omitted=m.appendTankCards(native(),d,prefs,states);
+  assert.equal(omitted.sections[0].cards[1].last_delivery,undefined);
+});
