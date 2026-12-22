@@ -112,6 +112,8 @@ last_delivery: sensor.yard_west_house_tank_last_delivery
 estimated_refill_date: sensor.house_tank_estimated_refill_date
 ```
 
+Summary values use locale-aware grouping and two decimal places (tank temperature: one; capacity: up to two). Units remain the sensor's reported units. Missing numeric values display an em dash. The responsive summary wraps long values instead of truncating them, and the original tank artwork uses the current theme text color. All fill calculations and delivery highlighting remain unchanged.
+
 The optional `last_delivery` timestamp entity displays **Last filled** in the Home Assistant timezone. Native Gas gauges discover it automatically. Existing manual cards with `delivery` configured also display the stored `detected_at` attribute when no explicit `last_delivery` is configured, including after the delivery indicator expires. No recorded timestamp shows `Not recorded`; missing or unavailable explicit entities and invalid timestamps show `Unavailable`. This is the reading date when the delivery was detected, not necessarily the actual truck arrival date. No historical dates are inferred or backfilled.
 
 The gauge opens native more-info on a tank tap or keyboard activation; History
