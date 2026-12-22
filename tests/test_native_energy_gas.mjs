@@ -27,11 +27,11 @@ test("only exact configured gas sources, one gauge per tank, native order preser
   const next=m.appendTankCards(view,discovery,prefs,states);
   assert.notEqual(next,view);
   assert.deepEqual(view,native());
-  assert.deepEqual(next.sections[0].cards.map(c=>c.type),["energy-compare","custom:tank-utility-ng-gauge","energy-gas-graph","energy-sources-table","custom:tank-utility-ng-analytics"]);
+  assert.deepEqual(next.sections[0].cards.map(c=>c.type),["energy-compare","custom:tank-utility-ng-gauge","energy-gas-graph","energy-sources-table","heading","statistics-graph","statistics-graph","statistics-graph"]);
   assert.equal(next.sections[0].cards[1].history_entity,a.source_ids[0]);
   assert.equal(next.sections[0].cards[1].show_energy_link,false);
   assert.equal(next.sections[0].cards.at(-1).collection_key,"energy_dashboard");
-  assert.equal(next.sections[0].cards.at(-1).show_date_selector,false);
+  assert.equal(next.sections[0].cards.at(-1).energy_date_selection,true);
   assert.equal(next.footer,view.footer);
   assert.equal(m.appendTankCards(next,discovery,prefs,states),next);
 });
@@ -56,7 +56,7 @@ test("native mode only, never calls write endpoints",async()=>{
   const {hass,calls}=harness();
   const v=native();
   let loaded=0;
-  const load=async analytics=>{assert.equal(analytics,true);loaded++;};
+  const load=async (...args)=>{assert.equal(args.length,0);loaded++;};
   assert.equal(await m.enhanceNativeGas(v,cfg,{...hass,panelUrl:"lovelace"},load),v);
   assert.deepEqual(calls,[]);
   const next=await m.enhanceNativeGas(v,cfg,hass,load);
@@ -138,10 +138,10 @@ test("reported HA 2026.12.3 configuration with mixed entity prefixes and gauges 
     if(msg.type==="energy/get_prefs")return actualPrefs;
     throw Error("unexpected command");
   }});
-  const next=await m.enhanceNativeGas(native(),cfg,hass,async analytics=>assert.equal(analytics,false));
+  const next=await m.enhanceNativeGas(native(),cfg,hass,async (...args)=>assert.equal(args.length,0));
   const cards=next.sections[0].cards;
   assert.equal(cards.filter(c=>c.type==="custom:tank-utility-ng-gauge").length,1);
-  assert.equal(cards.filter(c=>c.type==="custom:tank-utility-ng-analytics").length,0);
+  assert.equal(cards.filter(c=>c.type==="statistics-graph" || c.type==="custom:tank-utility-ng-analytics").length,0);
   assert.equal(cards[1].orientation,gauge.orientation);
   assert.equal(cards[1].delivery,gauge.delivery);
   assert.equal(cards[1].tank_level,gauge.tank_level);
@@ -153,4 +153,52 @@ test("no compatible tank leaves native view unchanged and does not load cards",a
     const {hass}=harness({callWS:async msg=>msg.type==="frontend/get_version"?{version:"20261125.7"}:reply});
     assert.equal(await m.enhanceNativeGas(v,cfg,hass,async()=>assert.fail()),v);
   }
+});
+
+test("native history generates direct cards without Lovelace helpers",async()=>{
+  const v=native();
+  const d={schema:1,tanks:[{...a,analytics:{...a.analytics,deliveries:"sensor.house_delivered"}}]};
+  const s={...states,"sensor.house_delivered":{state:"0"}};
+  const {hass}=harness({states:s,callWS:async msg=>{
+    if(msg.type==="frontend/get_version")return {version:"20261125.7"};
+    if(msg.type==="tank_utility_ng/energy_cards")return d;
+    if(msg.type==="energy/get_prefs")return prefs;
+    throw Error("unexpected command");
+  }});
+  let loads=0;
+  const next=await m.enhanceNativeGas(v,cfg,hass,async (...args)=>{
+    assert.equal(args.length,0);
+    loads++;
+  });
+  const cards=next.sections[0].cards;
+  const graphs=cards.filter(c=>c.type==="statistics-graph");
+  assert.equal(loads,1);
+  assert.equal(cards.filter(c=>c.type==="custom:tank-utility-ng-analytics").length,0);
+  assert.equal(cards.filter(c=>c.type==="energy-date-selection").length,0);
+  assert.equal(cards.find(c=>c.type==="heading").heading,a.analytics.title);
+  assert.deepEqual(graphs.map(c=>c.stat_types),[["mean"],["change"],["change"],["min"]]);
+  assert.deepEqual(graphs.map(c=>c.entities[0].entity),[a.gauge.tank_level,a.analytics.consumption,"sensor.house_delivered",a.analytics.outdoor_temperature]);
+  for(const graph of graphs){
+    assert.equal(graph.collection_key,"energy_dashboard");
+    assert.equal(graph.energy_date_selection,true);
+    assert.equal(graph.period,"day");
+  }
+  assert.equal(graphs[0].max_y_axis,100);
+  assert.match(graphs[3].title,/Minimum recorded tank temperature/);
+  assert.equal(next.footer,v.footer);
+  assert.equal(m.appendTankCards(next,d,prefs,s),next);
+});
+
+test("native history omits unavailable or repeated series",()=>{
+  const d={schema:1,tanks:[{...a,analytics:{...a.analytics,deliveries:a.analytics.consumption,outdoor_temperature:"sensor.missing"}}]};
+  const graphs=m.appendTankCards(native(),d,prefs,states).sections[0].cards.filter(c=>c.type==="statistics-graph");
+  assert.deepEqual(graphs.map(c=>c.entities[0].entity),[a.gauge.tank_level,a.analytics.consumption]);
+});
+
+test("multiple tanks get separate history headings and charts",()=>{
+  const p={energy_sources:[{type:"gas",stat_energy_from:a.source_ids[0]},{type:"gas",stat_energy_from:b.source_ids[0]}]};
+  const cards=m.appendTankCards(native(),discovery,p,states).sections[0].cards;
+  assert.deepEqual(cards.filter(c=>c.type==="heading").map(c=>c.heading),[a.analytics.title,b.analytics.title]);
+  assert.equal(cards.filter(c=>c.type==="statistics-graph").length,6);
+  assert.equal(cards.filter(c=>c.type==="custom:tank-utility-ng-gauge").length,2);
 });

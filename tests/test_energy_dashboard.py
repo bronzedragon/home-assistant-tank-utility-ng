@@ -28,7 +28,7 @@ with patch.dict(sys.modules, {
                             CONF_NATIVE_ENERGY_GAS="native_energy_gas",
                             CONF_NATIVE_ENERGY_ANALYTICS="native_energy_analytics"),
     package + ".frontend": stub(package + ".frontend", FRONTEND_URL="/tank_utility_ng/frontend",
-                                _installed_version=lambda: "0.7.0-a.2"),
+                                _installed_version=lambda: "0.7.0-a.3"),
     "homeassistant": stub("homeassistant"),
     "homeassistant.auth": stub("homeassistant.auth"),
     "homeassistant.auth.permissions": stub("homeassistant.auth.permissions"),
@@ -126,12 +126,12 @@ class RegistrationTests(unittest.IsolatedAsyncioTestCase):
             hass = SimpleNamespace(
                 config_entries=SimpleNamespace(async_entries=lambda _: [
                     SimpleNamespace(options={"native_energy_gas": enabled})]),
-                async_add_executor_job=AsyncMock(return_value="0.7.0-a.2"),
+                async_add_executor_job=AsyncMock(return_value="0.7.0-a.3"),
             )
             await energy.async_setup_energy_dashboard(hass)
             if enabled:
                 frontend.add_extra_js_url.assert_called_once_with(
-                    hass, "/tank_utility_ng/frontend/tank-utility-ng-energy.js?v=0.7.0-a.2")
+                    hass, "/tank_utility_ng/frontend/tank-utility-ng-energy.js?v=0.7.0-a.3")
             else:
                 frontend.add_extra_js_url.assert_not_called()
 

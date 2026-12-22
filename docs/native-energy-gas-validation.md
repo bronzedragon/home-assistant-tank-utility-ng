@@ -34,3 +34,9 @@ On HA Core 2026.12.3 with frontend 20261125.7, the module was loaded, the Gas st
 Alpha 2 adds only the reviewed 20261125.7 build; other patch versions still fail closed. Source comparison reference: https://github.com/home-assistant/frontend/compare/20261125.5...20261125.7
 
 Retest with gauge option enabled and optional analytics off. Verify the installed module URL ends in ?v=0.7.0-a.2, no unsupported-version warning appears, and exactly one gauge is actually rendered in Energy → Gas. The informational message about view preparation confirms config generation only, not DOM rendering. Navigate away/back, change the historical range, and refresh; verify gauge remains unique and current. Then test optional history independently. Do not change Energy sources or recreate the integration.
+
+## Alpha 3: native history rendering
+
+Alpha 2 reported successful view preparation with one tank gauge. The inserted optional custom history card displayed "Native Energy charts are unavailable in this dashboard context." Alpha 3 bypasses the nested helper dependency and generates top-level native statistics graphs (daily mean/change/change/min), sharing energy_dashboard. The native frontend 20261125.7 statistics-graph implementation supports energy_date_selection and collection_key.
+
+Retest actual gauge rendering, four native charts when all entities are readable, date range changes, no duplicate selector or graphs after refresh/navigation, and existing manual analytics. Disabling history must retain the gauge. Native history uses separate native charts, not the standalone combined canvas chart, correlation or custom range controls. Live rendering is not proven by offline config tests.

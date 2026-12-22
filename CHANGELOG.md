@@ -1,5 +1,13 @@
 # Changelog
 
+## 0.7.0-a.3 — native Gas history rendering
+
+- Generate built-in statistics-graph cards directly in the Gas view, without nested custom analytics or Lovelace card helpers.
+- Retain tank-specific history headings, daily mean tank level, propane usage change, detected delivery change and minimum recorded tank temperature.
+- Share the existing Energy date selector; preserve native Gas cards and gauge-only mode.
+- Leave the standalone combined analytics card and backend unchanged.
+- Alpha 2 view preparation passed live; optional history initialization failed. Native chart rendering and date synchronization require live verification.
+
 ## 0.7.0-a.2 — reviewed frontend compatibility
 
 - Add Home Assistant frontend 20261125.7 to the exact allowlist, retaining 20261125.5.

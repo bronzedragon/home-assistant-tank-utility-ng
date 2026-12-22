@@ -5,7 +5,6 @@ export const SUPPORTED_FRONTENDS = Object.freeze(["20261125.5", "20261125.7"]);
 export const ENERGY_COLLECTION = "energy_dashboard";
 const STRATEGY = "gas-view-strategy";
 const GAUGE = "tank-utility-ng-gauge";
-const ANALYTICS = "tank-utility-ng-analytics";
 const WRAPPED = Symbol.for("tank_utility_ng.native_gas.v1");
 const entityId = (value) => typeof value === "string" && /^(sensor|binary_sensor)\.[a-z0-9_]+$/.test(value);
 const SENSOR_KEYS = [
@@ -44,6 +43,41 @@ function gasSection(view) {
     Array.isArray(section.cards) ? 0 : -1;
 }
 
+// Let the native Energy renderer instantiate statistics cards directly.
+function nativeHistoryCards(analytics, level, readable) {
+  if (!analytics || analytics.tank_level !== level ||
+      !readable(analytics.consumption) ||
+      !analytics.consumption.startsWith("sensor.")) return [];
+  const series = [
+    [level, "Tank level", "mean", "line", "#0284c7", {min_y_axis: 0, max_y_axis: 100}],
+    [analytics.consumption, "Propane used", "change", "bar", "#0d9488", {min_y_axis: 0}],
+    [analytics.deliveries, "Detected deliveries", "change", "bar", "#d97706", {min_y_axis: 0}],
+    [analytics.outdoor_temperature, "Minimum recorded tank temperature", "min", "line", "#a855f7", {}],
+  ];
+  const seen = new Set();
+  const cards = series.filter(([id]) => {
+    if (!readable(id) || !id.startsWith("sensor.") || seen.has(id)) return false;
+    seen.add(id);
+    return true;
+  }).map(([entity, label, statistic, chart, color, axis]) => ({
+    type: "statistics-graph",
+    title: label,
+    entities: [{entity, name: label, color}],
+    chart_type: chart,
+    stat_types: [statistic],
+    period: "day",
+    energy_date_selection: true,
+    collection_key: ENERGY_COLLECTION,
+    grid_options: {columns: 18},
+    ...axis,
+  }));
+  return [{
+    type: "heading",
+    heading: typeof analytics.title === "string" ? analytics.title : "Propane tank — fuel history",
+    grid_options: {columns: 36},
+  }, ...cards];
+}
+
 export function appendTankCards(view, discovery, prefs, states = {}) {
   const index = gasSection(view);
   if (index < 0 || discovery?.schema !== 1 || !Array.isArray(discovery.tanks) ||
@@ -59,9 +93,6 @@ export function appendTankCards(view, discovery, prefs, states = {}) {
   const analytics = [];
   const seen = new Set(nativeCards
     .filter(card => card?.type === "custom:" + GAUGE)
-    .map(card => card.tank_level));
-  const seenAnalytics = new Set(nativeCards
-    .filter(card => card?.type === "custom:" + ANALYTICS)
     .map(card => card.tank_level));
   const readable = id => entityId(id) && Object.hasOwn(states, id);
 
@@ -82,19 +113,7 @@ export function appendTankCards(view, discovery, prefs, states = {}) {
       grid_options: { columns: 12 },
     });
     seen.add(level);
-    const a = tank.analytics;
-    if (a && a.tank_level === level && readable(a.consumption) && !seenAnalytics.has(level)) {
-      analytics.push({
-        type: "custom:" + ANALYTICS,
-        title: typeof a.title === "string" ? a.title : "Propane tank — fuel history",
-        tank_level: level, consumption: a.consumption,
-        ...(readable(a.deliveries) ? { deliveries: a.deliveries } : {}),
-        outdoor_temperature: readable(a.outdoor_temperature) ? a.outdoor_temperature : false,
-        energy_date_selection: true, show_date_selector: false,
-        collection_key: ENERGY_COLLECTION, grid_options: { columns: 36 },
-      });
-      seenAnalytics.add(level);
-    }
+    analytics.push(...nativeHistoryCards(tank.analytics, level, readable));
   }
 
   if (!gauges.length) return view;
@@ -113,17 +132,13 @@ function deadline(promise, milliseconds) {
   return Promise.race([promise, timeout]).finally(() => clearTimeout(timer));
 }
 
-async function loadBundledCards(needsAnalytics) {
+async function loadBundledCards() {
   const source = new URL(import.meta.url);
-  const load = async (tag) => {
-    // Use the same cache key as the registered Lovelace modules.
-    const url = new URL(tag + ".js", source);
-    url.search = source.search;
-    await import(url.href);
-    if (!customElements.get(tag)) throw new Error("card registration missing");
-  };
-  await load(GAUGE);
-  if (needsAnalytics) await load(ANALYTICS);
+  // Native charts are loaded by the native renderer, not Lovelace helpers.
+  const url = new URL(GAUGE + ".js", source);
+  url.search = source.search;
+  await import(url.href);
+  if (!customElements.get(GAUGE)) throw new Error("card registration missing");
 }
 
 export async function enhanceNativeGas(view, config, hass, loadCards = loadBundledCards) {
@@ -157,8 +172,7 @@ export async function enhanceNativeGas(view, config, hass, loadCards = loadBundl
         warnOnce("no readable discovered tank matches a configured Gas source");
         return view;
       }
-      const addedAnalytics = next.sections[0].cards.some(card => card.type === "custom:" + ANALYTICS);
-      await loadCards(addedAnalytics);
+      await loadCards();
       return next;
     })(), 3000);
     if (result !== view) {
