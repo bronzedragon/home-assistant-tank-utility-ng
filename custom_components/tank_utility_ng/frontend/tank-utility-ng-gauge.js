@@ -32,17 +32,18 @@ class TankUtilityNGGauge extends HTMLElement {
       const style = document.createElement("style");
       style.textContent = `
         ha-card { overflow: hidden; }
-        .wrap { width: 100%; cursor: pointer; text-align: center; padding: 14px 12px 0; box-sizing: border-box; color: var(--primary-text-color); }
-        .tank { width: 100%; max-width: 340px; height: auto; display: block; margin: -4px auto 0; }
+        .wrap { width: 100%; cursor: pointer; text-align: center; padding: 14px 12px 8px; box-sizing: border-box; color: var(--primary-text-color); }
+        .tank { width: 100%; max-width: 300px; height: auto; display: block; margin: 4px auto 0; color: var(--primary-text-color); }
+        .tank.vertical { max-width: 240px; }
         .heading { font-size: 16px; font-weight: 500; margin: 0 0 6px; overflow-wrap: anywhere; }
         .label { font-family: var(--ha-card-header-font-family, system-ui, sans-serif); font-variant-numeric: tabular-nums; overflow-wrap: anywhere; }
         .level { font-size: 30px; font-weight: 700; line-height: 1.2; }
         .gallons { color: var(--secondary-text-color); font-size: 16px; font-weight: 500; }
         .wrap:not([role="button"]) { cursor: default; }
-        .summary { display: grid; grid-template-columns: repeat(auto-fit, minmax(110px, 1fr)); gap: 1px; border-top: 1px solid var(--divider-color); background: var(--divider-color); }
-        .metric { min-width: 0; padding: 10px 12px; background: var(--ha-card-background, var(--card-background-color)); }
-        .metric-label { color: var(--secondary-text-color); font-size: 11px; line-height: 1.2; }
-        .metric-value { margin-top: 3px; color: var(--primary-text-color); font-size: 14px; font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+        .summary { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 150px), 1fr)); gap: 12px 16px; padding: 12px 16px; border-top: 1px solid var(--divider-color); }
+        .metric { min-width: 0; }
+        .metric-label { color: var(--secondary-text-color); font-size: 12px; line-height: 1.3; overflow-wrap: anywhere; }
+        .metric-value { margin-top: 4px; color: var(--primary-text-color); font-size: 14px; font-weight: 600; line-height: 1.4; font-variant-numeric: tabular-nums; white-space: normal; overflow-wrap: anywhere; }
         .actions { display: flex; border-top: 1px solid var(--divider-color); }
         .action { flex: 1; border: 0; padding: 11px 12px; color: var(--primary-color); background: transparent; font: inherit; font-size: 13px; font-weight: 600; cursor: pointer; }
         .action + .action { border-left: 1px solid var(--divider-color); }
@@ -118,20 +119,33 @@ class TankUtilityNGGauge extends HTMLElement {
     return active;
   }
 
-  _formatState(entityId) {
+  _formatState(entityId, digits = 2, fixed = true) {
     const entity = this._state(entityId);
-    if (!entity || entity.state == null || entity.state === "unknown" || entity.state === "unavailable") return null;
+    const value = this._num(entityId);
+    if (!entity || value === null) return null;
     const unit = entity.attributes?.unit_of_measurement;
-    return `${entity.state}${unit ? ` ${unit}` : ""}`;
+    const formatted = this._localizedNumber(value, digits, fixed);
+    return `${formatted}${unit ? ` ${unit}` : ""}`;
+  }
+
+  _localizedNumber(value, digits, fixed = false) {
+    const options = {
+      minimumFractionDigits: fixed ? digits : 0,
+      maximumFractionDigits: digits,
+      useGrouping: true,
+    };
+    try {
+      return new Intl.NumberFormat(this._hass?.locale?.language || undefined, options).format(value);
+    } catch {
+      return new Intl.NumberFormat(undefined, options).format(value);
+    }
   }
 
   _formatNumber(value, key, fallback) {
     const configured = this._config[key];
     const digits = Number.isInteger(configured) && configured >= 0 && configured <= 3
       ? configured : fallback;
-    return new Intl.NumberFormat(this._hass?.locale?.language || undefined, {
-      maximumFractionDigits: digits,
-    }).format(value);
+    return this._localizedNumber(value, digits);
   }
 
   _volumeLabel() {
@@ -145,7 +159,10 @@ class TankUtilityNGGauge extends HTMLElement {
   }
 
   _refillLabel(entityId) {
-    const raw = this._state(entityId)?.state;
+    return this._dateLabel(this._state(entityId)?.state);
+  }
+
+  _dateLabel(raw) {
     if (!raw || raw === "unknown" || raw === "unavailable") return null;
     const date = new Date(raw);
     if (!Number.isFinite(date.getTime())) return null;
@@ -161,6 +178,21 @@ class TankUtilityNGGauge extends HTMLElement {
     }
   }
 
+  _lastFilledLabel() {
+    // The persistent timestamp is authoritative. For existing manual cards
+    // without it, use only the stored detection timestamp of their delivery
+    // binary sensor, never its last_changed or the current tank level.
+    const entity = this._state(this._config.last_delivery || this._config.delivery);
+    if (!entity || entity.state === "unavailable") return "Unavailable";
+    const raw = this._config.last_delivery ? entity.state : entity.attributes?.detected_at;
+    if (raw == null || raw === "" || raw === "unknown") return "Not recorded";
+    if (typeof raw !== "string" ||
+        !/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(?:\.\d+)?(?:Z|[+-]\d{2}:\d{2})$/.test(raw)) return "Unavailable";
+    const timestamp = Date.parse(raw);
+    if (!Number.isFinite(timestamp) || timestamp > Date.now()) return "Unavailable";
+    return this._dateLabel(raw) ?? "Unavailable";
+  }
+
   _summaryMetrics() {
     const definitions = [
       ["average_consumption", "Average use"],
@@ -168,13 +200,20 @@ class TankUtilityNGGauge extends HTMLElement {
       ["energy_consumption", "Energy equivalent"],
       ["energy_remaining", "Energy remaining"],
       ["cost", "Cost"],
-      ["tank_temperature", "Tank temperature"],
+      ["tank_temperature", "Tank temperature", 1],
+      ["tank_capacity", "Tank capacity", 2, false],
       ["estimated_refill_date", "Estimated refill"],
     ];
-    return definitions
+    const metrics = definitions
       .filter(([key]) => this._config[key] && this._state(this._config[key]))
-      .map(([key, label]) => ({ label, value: key === "estimated_refill_date"
-        ? this._refillLabel(this._config[key]) : this._formatState(this._config[key]) }));
+      .map(([key, label, digits, fixed]) => ({ label, value: key === "estimated_refill_date"
+        ? this._refillLabel(this._config[key]) : this._formatState(this._config[key], digits, fixed) }));
+    if (this._config.last_delivery || this._config.delivery) {
+      const refillIndex = metrics.findIndex(metric => metric.label === "Estimated refill");
+      metrics.splice(refillIndex < 0 ? metrics.length : refillIndex, 0,
+        { label: "Last filled", value: this._lastFilledLabel() });
+    }
+    return metrics;
   }
 
   _showMoreInfo(entityId) {
@@ -236,6 +275,12 @@ class TankUtilityNGGauge extends HTMLElement {
     const fillY = hasLevel ? regionBottom - ((percent / 100) * (regionBottom - regionTop)) : regionBottom;
     const clipRects = tank.regions.map((r) => `<rect x="${r.x}" y="${r.y}" width="${r.w}" height="${r.h}" rx="${r.rx}" ry="${r.ry}"/>`).join("");
     const delivery = this._deliveryFlashActive() ? `<g><rect x="1.5" y="1.5" width="61" height="61" rx="4" fill="none" stroke="#00e676" stroke-width="1.5" opacity="0"><animate attributeName="opacity" values="0;0.95;0" dur="1.2s" repeatCount="indefinite"/></rect><text x="32" y="6.5" text-anchor="middle" font-size="3.4" font-family="sans-serif" font-weight="700" fill="#00e676" opacity="0">DELIVERY<animate attributeName="opacity" values="0;1;0" dur="1.2s" repeatCount="indefinite"/></text></g>` : "";
+    // Preserve the original 64-unit asset coordinates. Crop only unused
+    // space; retain the full canvas during the existing delivery animation.
+    // Horizontal artwork extends 16.5 units above its body and 9.25 below.
+    const viewTop = delivery ? 0 : orientation === "horizontal" ? Math.max(0, regionTop - 18) : 3;
+    const viewBottom = delivery ? 64 : orientation === "horizontal" ? Math.min(64, regionBottom + 11) : 60;
+    const viewBox = `0 ${viewTop} 64 ${viewBottom - viewTop}`;
     const gallons = this._volumeLabel();
     const heading = typeof this._config.title === "string" && this._config.title
       ? `<div class="heading">${this._escape(this._config.title)}</div>` : "";
@@ -252,7 +297,7 @@ class TankUtilityNGGauge extends HTMLElement {
     const showEnergy = this._config.show_energy_link !== false && Boolean(this._config.gas_consumption || this._config.energy_consumption);
     const actions = `<div class="actions"><button class="action history-action" type="button">History</button>${showEnergy ? `<button class="action energy-action" type="button">Energy</button>` : ""}</div>`;
 
-    this._root.innerHTML = `<ha-card><div class="wrap" ${interactive ? 'role="button" tabindex="0" aria-label="Tank details"' : ""}>${heading}<div class="label level">${hasLevel ? this._formatNumber(percent, "level_decimals", 1) + "%" : "—"}</div><div class="label gallons">${this._escape(gallons)}</div><svg class="tank" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64" preserveAspectRatio="xMidYMid meet"><defs><clipPath id="tank-fill">${clipRects}</clipPath></defs>${fill}<image href="${imageUrl}" x="0" y="0" width="64" height="64" preserveAspectRatio="xMidYMid meet"/>${delivery}</svg></div>${statusHtml}${summary}${actions}</ha-card>`;
+    this._root.innerHTML = `<ha-card><div class="wrap" ${interactive ? 'role="button" tabindex="0" aria-label="Tank details"' : ""}>${heading}<div class="label level">${hasLevel ? this._formatNumber(percent, "level_decimals", 1) + "%" : "—"}</div><div class="label gallons">${this._escape(gallons)}</div><svg class="tank ${orientation}" xmlns="http://www.w3.org/2000/svg" viewBox="${viewBox}" preserveAspectRatio="xMidYMid meet"><defs><clipPath id="tank-fill">${clipRects}</clipPath><filter id="tank-outline" x="0" y="0" width="100%" height="100%" color-interpolation-filters="sRGB"><feFlood flood-color="currentColor" result="outline-color"/><feComposite in="outline-color" in2="SourceAlpha" operator="in"/></filter></defs>${fill}<image href="${imageUrl}" x="0" y="0" width="64" height="64" preserveAspectRatio="xMidYMid meet" filter="url(#tank-outline)"/>${delivery}</svg></div>${statusHtml}${summary}${actions}</ha-card>`;
 
     const wrap = this._root.querySelector(".wrap");
     if (interactive && wrap) {

@@ -47,5 +47,6 @@ jobs:
         run: |
           node --check custom_components/tank_utility_ng/frontend/tank-utility-ng-gauge.js
           node --input-type=module --check < custom_components/tank_utility_ng/frontend/tank-utility-ng-analytics.js
+          node --input-type=module --check < custom_components/tank_utility_ng/frontend/tank-utility-ng-energy.js
       - name: Offline bundled card tests
-        run: node --test tests/test_gauge_card.mjs tests/test_analytics_card.mjs tests/test_analytics_lifecycle.mjs
+        run: node --test tests/test_gauge_card.mjs tests/test_analytics_card.mjs tests/test_analytics_lifecycle.mjs tests/test_native_energy_gas.mjs

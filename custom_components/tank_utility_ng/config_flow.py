@@ -89,11 +89,14 @@ class TankUtilityNGOptionsFlow(config_entries.OptionsFlowWithReload):
             DEFAULT_CAPACITY_UNIT_MODE, DEFAULT_REFILL_PERCENT_THRESHOLD,
             DEFAULT_REFILL_GALLON_MIN, DEFAULT_UPDATE_INTERVAL_HOURS,
             CONF_READING_STALE_HOURS, DEFAULT_READING_STALE_HOURS,
+            CONF_NATIVE_ENERGY_GAS, CONF_NATIVE_ENERGY_ANALYTICS,
         )
         if user_input is not None:
             return self.async_create_entry(title="", data=user_input)
         opts = self.config_entry.options
         schema = vol.Schema({
+            vol.Required(CONF_NATIVE_ENERGY_GAS, default=opts.get(CONF_NATIVE_ENERGY_GAS, False)): selector.BooleanSelector(),
+            vol.Required(CONF_NATIVE_ENERGY_ANALYTICS, default=opts.get(CONF_NATIVE_ENERGY_ANALYTICS, False)): selector.BooleanSelector(),
             vol.Required(CONF_READING_STALE_HOURS, default=opts.get(CONF_READING_STALE_HOURS, DEFAULT_READING_STALE_HOURS)): selector.NumberSelector(selector.NumberSelectorConfig(min=6,max=168,step=1,mode=selector.NumberSelectorMode.BOX,unit_of_measurement="h")),
             vol.Required(CONF_UPDATE_INTERVAL_HOURS, default=opts.get(CONF_UPDATE_INTERVAL_HOURS, DEFAULT_UPDATE_INTERVAL_HOURS)): selector.NumberSelector(selector.NumberSelectorConfig(min=1,max=24,step=1,mode=selector.NumberSelectorMode.BOX,unit_of_measurement="h")),
             vol.Required(CONF_TEMP_UNIT_MODE, default=opts.get(CONF_TEMP_UNIT_MODE, DEFAULT_TEMP_UNIT_MODE)): selector.SelectSelector(selector.SelectSelectorConfig(options=[selector.SelectOptionDict(value="auto",label="Auto"),selector.SelectOptionDict(value="C",label="°C"),selector.SelectOptionDict(value="F",label="°F")],mode=selector.SelectSelectorMode.DROPDOWN)),

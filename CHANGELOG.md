@@ -1,5 +1,44 @@
 # Changelog
 
+## 0.7.0-a.4 — gauge presentation and last filled date
+
+- Show the persistent Last Delivery timestamp as Last filled on the native and standalone gauge.
+- Discover the timestamp through the existing exact registry identity and permission checks.
+- Older manual gauge configurations use the persistent delivery detected_at attribute, not binary state transitions.
+- Show Not recorded or Unavailable for missing history and invalid/unavailable readings; no fabricated refill dates.
+- Format the date in the Home Assistant timezone and retain the existing estimated refill date separately.
+- Locale-aware grouped summary numbers with two decimals, temperature with one, and capacity shown up to two decimals.
+- Responsive wrapping summary, compact artwork bounds, and theme-aware outline color without altering the original SVG assets or fill coordinates.
+- Preserve the full artwork canvas during the existing delivery animation.
+- No new entity or accounting changes; alpha 3 native placement and history logic preserved.
+
+## 0.7.0-a.3 — native Gas history rendering
+
+- Generate built-in statistics-graph cards directly in the Gas view, without nested custom analytics or Lovelace card helpers.
+- Retain tank-specific history headings, daily mean tank level, propane usage change, detected delivery change and minimum recorded tank temperature.
+- Share the existing Energy date selector; preserve native Gas cards and gauge-only mode.
+- Leave the standalone combined analytics card and backend unchanged.
+- Alpha 2 view preparation passed live; optional history initialization failed. Native chart rendering and date synchronization require live verification.
+
+## 0.7.0-a.2 — reviewed frontend compatibility
+
+- Add Home Assistant frontend 20261125.7 to the exact allowlist, retaining 20261125.5.
+- The seven relevant upstream files (Gas and dashboard strategies, panel, strategy loader, energy data, card visibility and card creation) are byte-identical between these builds.
+- Report the detected version when unsupported, distinguish invalid discovery and unmatched sources, and log successful view preparation (not a rendering claim).
+- Regression tests cover both reviewed versions, unreviewed patch builds, and the reported mixed-prefix single-tank configuration with analytics disabled.
+- Alpha 1 live diagnostics confirmed strategy installation, tank discovery, source matching and required states; placement was stopped by the version guard.
+- No backend accounting, entity metadata or Energy preference changes. Live gauge placement and duplication checks remain pending.
+
+
+## 0.7.0-a.1 — experimental native Energy Gas integration
+
+- Opt-in per integration entry; disabled by default. Restart and browser reload required.
+- Read-only authenticated tank card discovery using exact registry identities and entity read permissions.
+- Automatically match configured Gas source statistic IDs and add one current-level gauge per tank.
+- Optional history uses the native Energy date selector without creating a second selector.
+- Preserve native cards, preferences and Recorder data; fail closed on unsupported frontend or discovery failure.
+- Initial compatibility target: frontend 20261125.5. The strategy adapter is private and experimental; real HAOS/Safari testing remains required.
+
 ## 0.6.4 — stable release preparation
 
 Consolidates RC1–RC3 without additional runtime logic changes. Initial HAOS

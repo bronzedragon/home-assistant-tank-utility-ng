@@ -130,3 +130,109 @@ test("loading the bundled gauge module twice preserves the first registration",a
   assert.equal(Gauge,original);
   assert.equal(window.customCards.filter(c=>c.type==="tank-utility-ng-gauge").length,1);
 });
+
+test("last filled uses persistent timestamp and Home Assistant timezone",()=>{
+  const card=make();
+  card.setConfig({...config,last_delivery:"sensor.last_delivery",estimated_refill_date:"sensor.refill"});
+  card.hass={...states("61","195",{
+    "sensor.last_delivery":{state:"2025-12-15T01:30:00+00:00"},
+    "sensor.refill":{state:"2027-03-08T12:00:00Z"},
+    "binary_sensor.delivery":{state:"off",attributes:{detected_at:"2025-12-10T00:00:00Z"}},
+  }),locale:{language:"en-US"},config:{time_zone:"America/New_York"}};
+  assert.match(card._root.innerHTML,/Last filled<\/div><div class="metric-value">Dec 14, 2025/);
+  assert.match(card._root.innerHTML,/Estimated refill<\/div><div class="metric-value">Mar 8, 2027/);
+  assert.doesNotMatch(card._root.innerHTML,/>DELIVERY<animate/);
+});
+
+test("old manual cards use persisted detection timestamp after delivery expires",()=>{
+  const card=make();
+  card.hass={...states("61","195",{
+    "binary_sensor.delivery":{state:"off",last_changed:"2025-12-18T12:00:00Z",
+      attributes:{detected_at:"2025-12-15T12:00:00Z",expires_at:"2025-12-16T12:00:00Z"}},
+  }),locale:{language:"en-US"},config:{time_zone:"America/New_York"}};
+  assert.match(card._root.innerHTML,/Last filled<\/div><div class="metric-value">Dec 15, 2025/);
+  assert.doesNotMatch(card._root.innerHTML,/>DELIVERY<animate/);
+});
+
+test("last filled does not infer historical deliveries from binary state changes",()=>{
+  const card=make();
+  card.hass=states("61","195",{"binary_sensor.delivery":{state:"off",last_changed:"2025-12-18T12:00:00Z"}});
+  assert.match(card._root.innerHTML,/Last filled<\/div><div class="metric-value">Not recorded/);
+  card.setConfig({...config,last_delivery:"sensor.last_delivery"});
+  for(const state of ["unknown","unavailable","not a date","2099-01-01T00:00:00Z"]){
+    card.hass=states("61","195",{
+      "sensor.last_delivery":{state},
+      "binary_sensor.delivery":{state:"off",attributes:{detected_at:"2025-12-15T12:00:00Z"}},
+    });
+    assert.match(card._root.innerHTML,new RegExp('Last filled</div><div class="metric-value">'+(state==="unknown"?"Not recorded":"Unavailable")));
+  }
+  card.hass=states();
+  assert.match(card._root.innerHTML,/Last filled<\/div><div class="metric-value">Unavailable/);
+  const minimal={...config};delete minimal.delivery;
+  card.setConfig(minimal);
+  assert.doesNotMatch(card._root.innerHTML,/Last filled/);
+});
+
+test("summary formats numeric values, retains units and does not change sensor states",()=>{
+  const card=make();
+  card.setConfig({...config,average_consumption:"sensor.average",energy_consumption:"sensor.energy",
+    energy_remaining:"sensor.remaining",tank_temperature:"sensor.temp",cost:"sensor.cost"});
+  const hass={...states("59.405","190.097",{
+    "sensor.average":{state:"1.97857142857143",attributes:{unit_of_measurement:"gal/day"}},
+    "sensor.gas":{state:"17406.782",attributes:{unit_of_measurement:"ft³"}},
+    "sensor.energy":{state:"12969.19",attributes:{unit_of_measurement:"kWh"}},
+    "sensor.remaining":{state:"5094.6",attributes:{unit_of_measurement:"kWh"}},
+    "sensor.temp":{state:"31.4852",attributes:{unit_of_measurement:"°F"}},
+    "sensor.cost":{state:"0",attributes:{unit_of_measurement:"USD"}},
+    "sensor.capacity":{state:"320",attributes:{orientation:"horizontal",unit_of_measurement:"gal"}},
+  }),locale:{language:"en-US"}};
+  const snapshot=JSON.stringify(hass);
+  card.hass=hass;
+  for(const value of ["1.98 gal/day","17,406.78 ft³","12,969.19 kWh","5,094.60 kWh","31.5 °F","0.00 USD","320 gal"]){
+    assert.ok(card._root.innerHTML.includes(value),value);
+  }
+  assert.equal(JSON.stringify(hass),snapshot);
+  const css=card.shadowRoot.children[0].textContent;
+  assert.match(css,/minmax\(min\(100%, 150px\), 1fr\)/);
+  assert.match(css,/white-space: normal/);
+  assert.doesNotMatch(css,/text-overflow: ellipsis/);
+});
+
+test("summary locale, negative temperature and missing readings are handled",()=>{
+  const card=make();
+  card.setConfig({...config,tank_temperature:"sensor.temp",average_consumption:"sensor.average"});
+  card.hass={...states("59","190",{
+    "sensor.gas":{state:"17406.782",attributes:{unit_of_measurement:"ft³"}},
+    "sensor.temp":{state:"-12.56",attributes:{unit_of_measurement:"°C"}},
+    "sensor.average":{state:"unavailable",attributes:{unit_of_measurement:"gal/day"}},
+  }),locale:{language:"de-DE"}};
+  assert.match(card._root.innerHTML,/17\.406,78 ft³/);
+  assert.match(card._root.innerHTML,/-12,6 °C/);
+  assert.match(card._root.innerHTML,/Average use<\/div><div class="metric-value">—/);
+});
+
+test("compact artwork preserves geometry and uses theme-aware outline",()=>{
+  const card=make();
+  card.hass=states();
+  assert.match(card._root.innerHTML,/class="tank horizontal"[^>]*viewBox="0 3 64 51"/);
+  assert.match(card._root.innerHTML,/propane-320gal\.svg/);
+  assert.match(card._root.innerHTML,/feFlood flood-color="currentColor"/);
+  assert.match(card._root.innerHTML,/in2="SourceAlpha" operator="in"/);
+  assert.match(card._root.innerHTML,/filter="url\(#tank-outline\)"/);
+  card.hass=states("59","190",{"sensor.capacity":{state:"480",attributes:{orientation:"vertical"}}});
+  assert.match(card._root.innerHTML,/class="tank vertical"[^>]*viewBox="0 3 64 57"/);
+  assert.match(card._root.innerHTML,/propane-480gal-4x120\.svg/);
+  assert.equal((card._root.innerHTML.match(/<rect x="(?:2|18|34|50)" y="26" width="12"/g)||[]).length,4);
+});
+
+test("delivery animation retains full artwork canvas",()=>{
+  const card=make();
+  const now=Date.now;
+  try{
+    const start=Date.parse("2025-12-15T12:00:00Z");
+    Date.now=()=>start+1000;
+    card.hass=states("70","224",{"binary_sensor.delivery":{state:"on",attributes:{detected_at:new Date(start).toISOString()}}});
+    assert.match(card._root.innerHTML,/viewBox="0 0 64 64"/);
+    assert.match(card._root.innerHTML,/>DELIVERY<animate/);
+  }finally{Date.now=now;card.disconnectedCallback();}
+});

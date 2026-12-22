@@ -30,7 +30,9 @@
           "capacity_unit_mode": "Tank capacity unit reported by Tank Utility",
           "refill_percent_threshold": "Refill detection threshold (% increase)",
           "refill_gallon_min": "Refill detection threshold (gallons increase)",
-          "reading_stale_hours": "Reading stale threshold (hours)"
+          "reading_stale_hours": "Reading stale threshold (hours)",
+          "native_energy_gas": "Experimental: automatically show tank gauges on Energy → Gas (restart required)",
+          "native_energy_analytics": "Experimental: include tank history in Energy → Gas (requires gauges)"
         }
       }
     }

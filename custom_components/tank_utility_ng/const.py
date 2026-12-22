@@ -39,3 +39,7 @@ DEFAULT_READING_STALE_HOURS = 48
 
 # Runtime state retained across entry setup retries and reloads.
 API_BACKOFF_DATA_KEY = f"{DOMAIN}_api_backoff"
+
+# Experimental native Energy dashboard, disabled unless explicitly enabled.
+CONF_NATIVE_ENERGY_GAS = "native_energy_gas"
+CONF_NATIVE_ENERGY_ANALYTICS = "native_energy_analytics"
